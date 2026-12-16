@@ -2956,12 +2956,11 @@ impl TableCommit {
             let partition = entry.partition().to_vec();
             if let Some(previous) = bucket_counts.insert(partition, entry.total_buckets()) {
                 if previous != entry.total_buckets() {
-                    return Err(crate::Error::DataInvalid {
+                    return Err(crate::Error::CommitConflict {
                         message: format!(
-                            "Fixed-bucket conflict: one partition uses different total bucket counts {previous} and {}",
-                            entry.total_buckets()
+                            "Total buckets of partition {} changed from {previous} to {} without overwrite. Give up committing.",
+                            self.partition_to_string(entry.partition()), entry.total_buckets()
                         ),
-                        source: None,
                     });
                 }
             }
@@ -3059,9 +3058,8 @@ impl TableCommit {
         }
         for key in referenced_files {
             if !active_files.contains(&key) {
-                return Err(crate::Error::DataInvalid {
-                    message: format!("Deletion vector references missing data file '{}' in bucket {}; prepare the DELETE again from the latest snapshot", key.2, key.1),
-                    source: None,
+                return Err(crate::Error::CommitConflict {
+                    message: format!("Deletion vector index conflict: Deletion vector references missing data file '{}' in bucket {}; prepare the DELETE again from the latest snapshot", key.2, key.1),
                 });
             }
         }
@@ -5633,6 +5631,37 @@ mod tests {
             err_msg.contains("overlapping row range"),
             "expected overlap error, got: {err_msg}"
         );
+    }
+
+    #[test]
+    fn test_sorted_index_run_can_span_multiple_files_in_one_commit() {
+        for index_type in ["btree", "bitmap"] {
+            let mut left = test_global_index_file("part-0.index", 0, 0, 9);
+            left.index_type = index_type.to_string();
+            left.row_count = 5;
+            left.global_index_meta.as_mut().unwrap().index_meta = Some(vec![1]);
+            let mut right = left.clone();
+            right.file_name = "part-1.index".into();
+            right.global_index_meta.as_mut().unwrap().index_meta = Some(vec![2]);
+            let left = add_index_entry(left);
+            let right = add_index_entry(right);
+            let additions = [left, right];
+            TableCommit::validate_added_global_index_overlap(&additions).unwrap();
+            assert!(
+                TableCommit::validate_global_index_overlap(&additions[..1], &additions[1..])
+                    .is_err()
+            );
+            let mut distinct = additions.clone();
+            distinct[1]
+                .index_file
+                .global_index_meta
+                .as_mut()
+                .unwrap()
+                .row_range_start = 5;
+            assert!(TableCommit::validate_added_global_index_overlap(&distinct).is_err());
+            let same = [additions[0].clone(), additions[0].clone()];
+            assert!(TableCommit::validate_added_global_index_overlap(&same).is_err());
+        }
     }
 
     #[test]

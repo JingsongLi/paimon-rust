@@ -243,9 +243,8 @@ impl TableCommit {
                     source: None,
                 });
             } else if deletion.index_file.index_type == DELETION_VECTORS_INDEX_TYPE {
-                return Err(crate::Error::DataInvalid {
-                    message: format!("Cannot replace missing deletion vector index '{}'; prepare the DELETE again from the latest snapshot", deletion.index_file.file_name),
-                    source: None,
+                return Err(crate::Error::CommitConflict {
+                    message: format!("Deletion vector index conflict: Cannot replace missing deletion vector index '{}'; prepare the DELETE again from the latest snapshot", deletion.index_file.file_name),
                 });
             }
         }
@@ -300,9 +299,8 @@ impl TableCommit {
             if let Some(ranges) = &entry.index_file.deletion_vectors_ranges {
                 for file in ranges.keys() {
                     if !dv_files.insert((partition, entry.bucket, file.as_str())) {
-                        return Err(crate::Error::DataInvalid {
-                            message: format!("Conflicting deletion vectors for data file '{file}'; prepare the DELETE again from the latest snapshot"),
-                            source: None,
+                        return Err(crate::Error::CommitConflict {
+                            message: format!("Deletion vector index conflict: Conflicting deletion vectors for data file '{file}'; prepare the DELETE again from the latest snapshot"),
                         });
                     }
                 }
@@ -391,6 +389,20 @@ impl TableCommit {
                 let Some(right_meta) = right.index_file.global_index_meta.as_ref() else {
                     continue;
                 };
+                // A sorted index can rotate output files by key or size. All
+                // pieces of one run describe the same source row-ID range.
+                // Only co-published pieces may share it. Retained entries
+                // have already been checked independently above.
+                if matches!(left.index_file.index_type.as_str(), "btree" | "bitmap")
+                    && left.index_file.file_name != right.index_file.file_name
+                    && left_meta.index_meta.is_some()
+                    && right_meta.index_meta.is_some()
+                    && left_meta.row_range_start == right_meta.row_range_start
+                    && left_meta.row_range_end == right_meta.row_range_end
+                    && left_meta.source_meta == right_meta.source_meta
+                {
+                    continue;
+                }
                 if left_meta.index_field_id == right_meta.index_field_id
                     && left.index_file.index_type == right.index_file.index_type
                     && same_extra_field_ids(

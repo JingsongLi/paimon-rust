@@ -25,6 +25,7 @@ use super::data_file_reader::{
     DataFileReadTiming, DataFileReader,
 };
 use super::read_limit::take_limited_batch;
+use super::table_scan::is_normal_data_file;
 use crate::arrow::format::blob::DEFAULT_BLOB_READ_PARALLELISM;
 use crate::arrow::format::FilePredicates;
 use crate::arrow::format::MosaicPrefetchOptions;
@@ -596,13 +597,18 @@ impl DataEvolutionReader {
                 // group still needs column-wise merging. Process each aligned
                 // group independently; treating the whole chunk as one merge
                 // group would require unrelated normal files to share a range.
-                let file_groups = reader_file_groups(split.data_files());
+                let file_groups = if split.is_streaming() {
+                    group_by_overlapping_row_id(split.data_files().to_vec())
+                } else {
+                    reader_file_groups(split.data_files())
+                };
 
                 for files in file_groups {
                     if remaining == Some(0) {
                         break 'splits;
                     }
-                    if is_raw_convertible(&files) {
+                    let column_updates = split.is_streaming() && !files.iter().any(is_normal_data_file);
+                    if !column_updates && is_raw_convertible(&files) {
                         for file_meta in files {
                             if remaining == Some(0) {
                                 break 'splits;
@@ -752,7 +758,11 @@ impl DataEvolutionReader {
                             }
                         }
                     } else {
-                        let prepared_group = PreparedMergeGroup::new(&files)?;
+                        let prepared_group = if column_updates {
+                            PreparedMergeGroup::column_updates(files)?
+                        } else {
+                            PreparedMergeGroup::new(&files)?
+                        };
                         let mut indexed_row_ranges = row_ranges.clone();
                         let mut has_bitmap_selection = false;
                         if read_file_index {
@@ -1180,7 +1190,28 @@ impl DataEvolutionReader {
         // resolution is intentionally deferred to `finish_wide_batch`, where
         // the reader can filter first when predicates do not depend on fields
         // whose values would be transformed by resolution.
-        let read_type = self.wide_file_read_type.clone();
+        let mut read_type = self.wide_file_read_type.clone();
+        // A column-only delta has no stored sequence column. Its version
+        // comes from the latest update covering each selected row ID.
+        let sequence =
+            if split.is_streaming() && !prepared_group.files.iter().any(is_normal_data_file) {
+                read_type
+                    .iter()
+                    .position(|f| f.id() == crate::spec::SEQUENCE_NUMBER_FIELD_ID)
+            } else {
+                None
+            };
+        let sequence = if let Some(index) = sequence {
+            let schema = crate::arrow::build_read_arrow_schema(&read_type)?;
+            read_type.remove(index);
+            Some((
+                index,
+                schema,
+                prepared_group.update_sequences(row_ranges.clone()),
+            ))
+        } else {
+            None
+        };
         let table_fields = self.table_fields.clone();
         let partition_fields = self.partition_fields.clone();
         let mut blob_inline_fields = self.blob_descriptor_fields.clone();
@@ -1198,7 +1229,7 @@ impl DataEvolutionReader {
         let merge_batch_size = batch_size.unwrap_or(1024).clamp(1, 1024);
         let target_schema = crate::arrow::build_read_arrow_schema(&read_type)?;
 
-        Ok(try_stream! {
+        let stream: ArrowRecordBatchStream = try_stream! {
             let (file_infos, file_schema_nested_enabled) = load_file_infos(
                 &schema_manager,
                 table_schema_id,
@@ -1435,7 +1466,22 @@ impl DataEvolutionReader {
                 yield merged;
             }
         }
-        .boxed())
+        .boxed();
+        let Some((index, schema, mut values)) = sequence else {
+            return Ok(stream);
+        };
+        Ok(stream
+            .map(move |batch| {
+                let batch = batch?;
+                let column = Int64Array::from(
+                    values
+                        .by_ref()
+                        .take(batch.num_rows())
+                        .collect::<crate::Result<Vec<_>>>()?,
+                );
+                insert_column_at(batch, Arc::new(column), index, &schema)
+            })
+            .boxed())
     }
 }
 
@@ -2311,6 +2357,12 @@ async fn read_anchor_deletion_vector(
     split: &DataSplit,
     files: &[DataFileMeta],
 ) -> crate::Result<Option<DeletionVectorContext>> {
+    if split
+        .data_deletion_files()
+        .is_none_or(|files| files.iter().all(Option::is_none))
+    {
+        return Ok(None);
+    }
     let anchor = crate::table::source::data_evolution_anchor_file(files)?;
     let Some(deletion_file) = split.deletion_file_for_data_file(anchor) else {
         return Ok(None);
@@ -2492,6 +2544,78 @@ struct PreparedMergeGroup {
 }
 
 impl PreparedMergeGroup {
+    /// Overlapping ranges have already been grouped. A delta containing
+    /// only column updates spans their union, even for a metadata-only read.
+    fn column_updates(files: Vec<DataFileMeta>) -> crate::Result<Self> {
+        let files = normalize_merge_group(files)?;
+        let mut first = i64::MAX;
+        let mut last = i64::MIN;
+        for file in &files {
+            let (start, end) = file.row_id_range().ok_or_else(|| Error::DataInvalid {
+                message: format!("Invalid update row range for {}", file.file_name),
+                source: None,
+            })?;
+            first = first.min(start);
+            last = last.max(end);
+        }
+        let logical_row_count = last
+            .checked_sub(first)
+            .and_then(|n| n.checked_add(1))
+            .ok_or_else(|| Error::DataInvalid {
+                message: "Invalid column update row range".into(),
+                source: None,
+            })?;
+        Ok(Self {
+            files,
+            first_row_id: first,
+            logical_row_count,
+        })
+    }
+
+    fn update_sequences(
+        &self,
+        selection: Option<Vec<RowRange>>,
+    ) -> impl Iterator<Item = crate::Result<i64>> + 'static {
+        let mut updates: Vec<_> = self
+            .files
+            .iter()
+            .filter_map(|file| {
+                file.row_id_range()
+                    .map(|(first, last)| (first, file.max_sequence_number, last))
+            })
+            .collect();
+        updates.sort_unstable();
+        let mut updates = updates.into_iter().peekable();
+        let mut active = std::collections::BinaryHeap::new();
+        let group = RowRange::new(
+            self.first_row_id,
+            self.first_row_id + (self.logical_row_count - 1),
+        );
+        let ranges = match selection {
+            Some(ranges) => intersect_local_ranges(&ranges, &[group]),
+            None => vec![group],
+        };
+        ranges
+            .into_iter()
+            .flat_map(|range| range.from()..=range.to())
+            .map(move |id| {
+                while let Some((_, sequence, last)) = updates.next_if(|(first, _, _)| *first <= id)
+                {
+                    active.push((sequence, last));
+                }
+                while active.peek().is_some_and(|(_, last)| *last < id) {
+                    active.pop();
+                }
+                active
+                    .peek()
+                    .map(|(sequence, _)| *sequence)
+                    .ok_or_else(|| Error::DataInvalid {
+                        message: format!("Missing column update for row ID {id}"),
+                        source: None,
+                    })
+            })
+    }
+
     fn new(files: &[DataFileMeta]) -> crate::Result<Self> {
         let files = normalize_merge_group(files.to_vec())?;
         if files.is_empty() {
@@ -2710,7 +2834,8 @@ fn build_source_plan_with_row_id_pushdown(
     let mut vector_field_providers: HashMap<i32, usize> = HashMap::new(); // field_id -> source_idx
     let mut vector_bunch_indices: HashMap<(i64, String, Vec<String>), usize> = HashMap::new();
     let mut blob_source_indices: HashMap<i32, usize> = HashMap::new();
-    let mut expected_blob_row_count: Option<i64> = None;
+    let mut expected_blob_row_count = (!prepared_group.files.iter().any(is_normal_data_file))
+        .then_some(prepared_group.logical_row_count);
     let mut normal_sources: Vec<(usize, Vec<DataField>)> = Vec::new();
 
     for (file_idx, file) in prepared_group.files.iter().enumerate() {
@@ -4319,6 +4444,28 @@ mod tests {
         assert_eq!(
             PreparedMergeGroup::new(&groups[1]).unwrap().first_row_id,
             10
+        );
+    }
+
+    #[test]
+    fn test_column_update_sequences_follow_row_ranges_and_projection() {
+        let group = PreparedMergeGroup::column_updates(vec![
+            data_file("v1.vector.parquet", 1, 4, 3, Some(vec!["emb"])),
+            data_file("new.blob", 2, 2, 7, Some(vec!["b"])),
+        ])
+        .unwrap();
+        assert_eq!(group.first_row_id, 1);
+        assert_eq!(group.logical_row_count, 4);
+        let sequences = |ranges| {
+            group
+                .update_sequences(ranges)
+                .collect::<crate::Result<Vec<_>>>()
+                .unwrap()
+        };
+        assert_eq!(sequences(None), [3, 7, 7, 3]);
+        assert_eq!(
+            sequences(Some(vec![RowRange::new(0, 1), RowRange::new(3, 99)])),
+            [3, 7, 3]
         );
     }
 

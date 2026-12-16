@@ -1782,6 +1782,14 @@ impl InputFile {
         self.reader_with_size_hint(None).await
     }
 
+    /// Older snapshots can omit the lengths of immutable manifest files and lists.
+    pub(crate) async fn read_with_size_hint(&self, length: Option<i64>) -> crate::Result<Bytes> {
+        match length {
+            Some(size) if size > 0 => self.read_with_size(size as u64).await,
+            _ => self.read().await,
+        }
+    }
+
     /// Read an immutable file using its exact recorded length, as for data files.
     pub(crate) async fn read_with_size(&self, size: u64) -> crate::Result<Bytes> {
         // Don't let a corrupt manifest length drive an unbounded cache allocation.
@@ -2311,6 +2319,10 @@ mod file_action_test {
             assert_eq!(input.read().await.unwrap(), "manifest");
             assert_eq!(input.read_with_size(8).await.unwrap(), "manifest");
 
+            let list = io.new_input("file:///manifest-list").unwrap();
+            assert_eq!(list.read_with_size_hint(Some(8)).await.unwrap(), "manifest");
+            assert_eq!(list.read_with_size_hint(None).await.unwrap(), "manifest");
+
             let range_input = io.new_input("file:///manifest-range").unwrap();
             let reader = range_input.reader_with_size(8).await.unwrap();
             assert_eq!(reader.read(1..6).await.unwrap(), "anife");
@@ -2319,6 +2331,14 @@ mod file_action_test {
             // Only a full read with no recorded or cached length needs a stat.
             assert_eq!(range_input.read().await.unwrap(), "manifest");
             assert_eq!(calls.load(AtomicOrdering::SeqCst), 1);
+
+            for (i, size) in [None, Some(0), Some(-1)].into_iter().enumerate() {
+                let legacy = io
+                    .new_input(&format!("file:///manifest-list-legacy-{i}"))
+                    .unwrap();
+                assert_eq!(legacy.read_with_size_hint(size).await.unwrap(), "manifest");
+                assert_eq!(calls.load(AtomicOrdering::SeqCst), i + 2);
+            }
         }
     }
 

@@ -104,6 +104,7 @@ async fn read_manifest_list(
     file_io: &FileIO,
     table_path: &str,
     list_name: &str,
+    size: Option<i64>,
 ) -> crate::Result<Vec<crate::spec::ManifestFileMeta>> {
     if list_name.is_empty() {
         return Ok(Vec::new());
@@ -114,9 +115,7 @@ async fn read_manifest_list(
         MANIFEST_DIR,
         list_name
     );
-    let input = file_io.new_input(&path)?;
-    let bytes = input.read().await?;
-    crate::spec::avro::from_avro_bytes_fast::<crate::spec::ManifestFileMeta>(&bytes)
+    crate::spec::ManifestList::read_with_size(file_io, &path, size).await
 }
 
 struct ManifestSidecarPruning<'a> {
@@ -148,11 +147,10 @@ async fn read_manifest_bytes_with_sidecar(
     pruning: ManifestSidecarPruning<'_>,
 ) -> crate::Result<bytes::Bytes> {
     let read_full = || async {
-        let input = file_io.new_input(path)?;
-        match u64::try_from(manifest.file_size()) {
-            Ok(size) if size > 0 => input.read_with_size(size).await,
-            _ => input.read().await,
-        }
+        file_io
+            .new_input(path)?
+            .read_with_size_hint(Some(manifest.file_size()))
+            .await
     };
     if !enabled || !pruning.has_filter() {
         return read_full().await;
@@ -237,12 +235,12 @@ enum IncrementalSplitMode {
 enum ManifestListSource<'a> {
     /// A full snapshot with an optional inclusive file creation time lower bound.
     Snapshot(&'a Snapshot, Option<i64>),
-    IncrementalLists(Vec<String>),
-    IncrementalList(&'a str),
+    IncrementalLists(Vec<(String, Option<i64>)>),
+    IncrementalList(&'a str, Option<i64>),
     /// The delta list of an OVERWRITE commit. As Java `SnapshotReader` in
     /// DELTA mode, its DELETE entries are netted and the remaining ADD files
     /// are read.
-    OverwriteList(&'a str),
+    OverwriteList(&'a str, Option<i64>),
 }
 
 /// Reads all manifest entries for a snapshot (base + delta manifest lists, then each manifest file).
@@ -283,19 +281,32 @@ async fn read_all_manifest_entries(
         ManifestListSource::Snapshot(_, since) => *since,
         _ => None,
     };
-    let overwrite = matches!(&source, ManifestListSource::OverwriteList(_));
+    let overwrite = matches!(&source, ManifestListSource::OverwriteList(..));
     let (mut manifest_files, delta) = match source {
         ManifestListSource::Snapshot(snapshot, _) => futures::try_join!(
-            read_manifest_list(file_io, table_path, snapshot.base_manifest_list()),
-            read_manifest_list(file_io, table_path, snapshot.delta_manifest_list()),
+            read_manifest_list(
+                file_io,
+                table_path,
+                snapshot.base_manifest_list(),
+                snapshot.base_manifest_list_size()
+            ),
+            read_manifest_list(
+                file_io,
+                table_path,
+                snapshot.delta_manifest_list(),
+                snapshot.delta_manifest_list_size()
+            ),
         )?,
-        ManifestListSource::IncrementalList(name) | ManifestListSource::OverwriteList(name) => (
+        ManifestListSource::IncrementalList(name, size)
+        | ManifestListSource::OverwriteList(name, size) => (
             Vec::new(),
-            read_manifest_list(file_io, table_path, name).await?,
+            read_manifest_list(file_io, table_path, name, size).await?,
         ),
         ManifestListSource::IncrementalLists(names) => {
             let delta = futures::stream::iter(names)
-                .map(|name| async move { read_manifest_list(file_io, table_path, &name).await })
+                .map(|(name, size)| async move {
+                    read_manifest_list(file_io, table_path, &name, size).await
+                })
                 .buffered(manifest_parallelism)
                 .try_fold(Vec::new(), |mut files, next| async move {
                     files.extend(next);
@@ -1685,7 +1696,7 @@ impl<'a> TableScan<'a> {
     pub(crate) async fn plan_incremental_lists(
         &self,
         end_snapshot: &Snapshot,
-        manifest_lists: Vec<String>,
+        manifest_lists: Vec<(String, Option<i64>)>,
         scan_stats: &mut ScanStats,
     ) -> crate::Result<Plan> {
         match &self.0 {
@@ -2843,9 +2854,9 @@ impl<'a> PaimonTableScan<'a> {
         let source = if snapshot.commit_kind() == &CommitKind::OVERWRITE
             && streams_append_overwrite(self.table.schema())
         {
-            ManifestListSource::OverwriteList(list)
+            ManifestListSource::OverwriteList(list, snapshot.delta_manifest_list_size())
         } else {
-            ManifestListSource::IncrementalList(list)
+            ManifestListSource::IncrementalList(list, snapshot.delta_manifest_list_size())
         };
         scan.plan_snapshot_from_lists(
             snapshot,
@@ -2862,7 +2873,7 @@ impl<'a> PaimonTableScan<'a> {
     async fn plan_incremental_lists(
         &self,
         end_snapshot: &Snapshot,
-        manifest_lists: Vec<String>,
+        manifest_lists: Vec<(String, Option<i64>)>,
         scan_stats: &mut ScanStats,
     ) -> crate::Result<Plan> {
         self.validate_read_options()?;
@@ -2913,7 +2924,10 @@ impl<'a> PaimonTableScan<'a> {
     ) -> crate::Result<Plan> {
         self.plan_snapshot_from_lists(
             snapshot,
-            ManifestListSource::IncrementalList(manifest_list_name),
+            ManifestListSource::IncrementalList(
+                manifest_list_name,
+                snapshot.changelog_manifest_list_size(),
+            ),
             data_evolution_read_field_ids,
             scan_stats,
         )

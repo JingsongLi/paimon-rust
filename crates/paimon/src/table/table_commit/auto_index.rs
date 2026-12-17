@@ -193,10 +193,11 @@ impl TableCommit {
                     check_from_snapshot: None,
                 };
                 let resolved = match commit
-                    .resolve_commit(&mut plan, &latest, None, false, false)
+                    .resolve_commit(&mut plan, &latest, None, false, None)
                     .await
                 {
-                    Ok(resolved) => resolved,
+                    Ok(CommitResolution::Ready(resolved)) => resolved,
+                    Ok(CommitResolution::Rewritten(_)) => unreachable!("index-only commit"),
                     Err(error) => {
                         let _ = commit.abort(&messages).await;
                         return Err(error);

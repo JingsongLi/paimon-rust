@@ -117,6 +117,31 @@ def test_table_from_path_loads_latest_persisted_schema(tmp_path, branch_tables):
         Table.from_path(str(root))
 
 
+def test_table_from_path_decodes_file_uri_once(tmp_path, branch_tables):
+    main, _, _ = branch_tables
+    root = tmp_path / "with space"
+    literal = tmp_path / "with%20space"
+    shutil.copytree(main.location(), root)
+    (literal / "schema").mkdir(parents=True)
+    shutil.copy(root / "schema" / "schema-0", literal / "schema" / "schema-0")
+
+    assert Table.from_path(root.as_uri()).latest_snapshot().id() == 2
+    assert Table.from_path(str(literal)).latest_snapshot() is None
+    assert Table.from_path(literal.as_uri()).latest_snapshot() is None
+
+
+def test_table_from_path_reads_typed_options_from_python(branch_tables):
+    main, _, _ = branch_tables
+    path = Path(main.location()) / "schema" / "schema-0"
+    schema = json.loads(path.read_text())
+    schema["options"].update({"bucket": -1, "snapshot.ignore-empty-commit": False})
+    path.write_text(json.dumps(schema))
+    table = Table.from_path(main.location())
+    for stored in (table.schema(), table.get_schema(0)):
+        assert stored.options()["bucket"] == "-1"
+        assert stored.options()["snapshot.ignore-empty-commit"] == "false"
+
+
 def test_branch_identity_and_read(branch_tables):
     main, blue, empty = branch_tables
     assert main.branch() == "main"
@@ -194,6 +219,10 @@ def test_snapshot_for_scan_resolves_explicit_selectors(branch_tables):
         main.snapshot_for_scan({"scan.version": "2", "scan.snapshot-id": "1"})
     with pytest.raises(ValueError):
         main.snapshot_for_scan({"scan.creation-time-millis": str(first), "scan.watermark": "1"})
+    for conflict in ({"scan.mode": "latest"}, {"incremental-between": "1,2"}):
+        with pytest.raises(ValueError, match="cannot be used with"):
+            main.snapshot_for_scan({"scan.snapshot-id": "1", **conflict})
+    assert main.snapshot_for_scan({"scan.mode": "from-snapshot", "scan.snapshot-id": "1"}).id() == 1
 
 
 def test_branch_history_boundaries(branch_tables):
@@ -550,9 +579,10 @@ def test_catalog_lists_manifest_partitions_through_existing_api(tmp_path, branch
 def test_filesystem_table_branch_operations_use_the_loaded_root(branch_tables):
     main, blue, _ = branch_tables
     assert blue.branch_exists("main")
-    assert not blue.branch_exists("")
-    with pytest.raises(ValueError, match="blank"):
-        blue.create_branch("  ")
+    for name in ("", "  "):
+        assert not blue.branch_exists(name)
+        with pytest.raises(ValueError, match="blank"):
+            blue.create_branch(name)
     assert blue.list_branches() == ["blue", "empty"]
     blue.create_branch("sibling", "blue")
     assert main.branch_exists("sibling")
@@ -569,6 +599,20 @@ def test_filesystem_table_branch_operations_use_the_loaded_root(branch_tables):
         blue.drop_branch("../blue")
     blue.drop_branch("renamed")
     assert main.list_branches() == ["blue", "empty"]
+
+
+@pytest.mark.parametrize("key", ["scan.primary-branch", "scan.fallback-branch"])
+def test_drop_branch_checks_latest_main_options(tmp_path, branch_tables, key):
+    main, blue, _ = branch_tables
+    catalog = PaimonCatalog({"warehouse": str(tmp_path)})
+    catalog.alter_table("bdb.t", json.dumps([dict(action="setOption", key=key, value="empty")]))
+    for table in (main, blue):
+        with pytest.raises(ValueError, match=key):
+            table.drop_branch("empty")
+    assert main.branch_exists("empty")
+    catalog.alter_table("bdb.t", json.dumps([dict(action="removeOption", key=key)]))
+    blue.drop_branch("empty")
+    assert not main.branch_exists("empty")
 
 
 def test_branch_partition_statistics_are_isolated(branch_tables):

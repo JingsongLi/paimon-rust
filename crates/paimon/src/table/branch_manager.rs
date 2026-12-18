@@ -58,11 +58,19 @@ impl Table {
         })
     }
 
-    /// Drop a sibling branch after checking the loaded table's read dependencies.
+    /// Check both the loaded view and main's current read dependencies before deletion.
     pub async fn drop_branch(&self, name: &str) -> crate::Result<()> {
         let manager = self.filesystem_branch_manager()?;
         BranchManager::validate_existing_branch_name(name)?;
         BranchManager::ensure_branch_deletable(self.schema().options(), name)?;
+        // A sibling branch or an older main handle may predate an ALTER on main.
+        let main = SchemaManager::new(self.file_io().clone(), self.location().to_owned())
+            .latest()
+            .await?
+            .ok_or_else(|| crate::Error::TableNotExist {
+                full_name: self.identifier().full_name(),
+            })?;
+        BranchManager::ensure_branch_deletable(main.options(), name)?;
         manager.drop_branch(name).await
     }
 
@@ -157,12 +165,6 @@ impl BranchManager {
         // `.`/`..`, path separators and control characters. A name accepted here
         // must be openable by a reader; otherwise create/rename/delete would move
         // metadata under a directory the table API can never resolve.
-        if branch_name.trim().is_empty() {
-            return Err(crate::Error::DataInvalid {
-                message: format!("Branch name '{branch_name}' is blank."),
-                source: None,
-            });
-        }
         crate::catalog::validate_branch_name(branch_name)?;
         if branch_name == DEFAULT_MAIN_BRANCH {
             return Err(crate::Error::DataInvalid {
@@ -197,17 +199,16 @@ impl BranchManager {
         Ok(())
     }
 
-    /// Check if a branch exists.
+    /// Check if a branch exists. Invalid names cannot identify a branch.
     pub async fn branch_exists(&self, branch_name: &str) -> crate::Result<bool> {
-        // FileSystemBranchManager checks the table root for main. A blank
-        // name is not an alias for it, including for create-if-absent.
         if branch_name == DEFAULT_MAIN_BRANCH {
-            return self.file_io.exists(&self.table_path).await;
+            return self.file_io.exists_dir(&self.table_path).await;
         }
-        if branch_name.trim().is_empty() {
+        // Never probe a nested path such as `dev/schema` as a branch.
+        // Mutations validate their arguments separately and report the error.
+        if crate::catalog::validate_branch_name(branch_name).is_err() {
             return Ok(false);
         }
-        crate::catalog::validate_branch_name(branch_name)?;
         self.file_io.exists(&self.branch_dir(branch_name)).await
     }
 
@@ -341,6 +342,7 @@ impl BranchManager {
 
     /// Drop an existing branch.
     pub async fn drop_branch(&self, branch_name: &str) -> crate::Result<()> {
+        Self::validate_existing_branch_name(branch_name)?;
         if !self.branch_exists(branch_name).await? {
             return Err(crate::Error::DataInvalid {
                 message: format!("Branch name '{}' doesn't exist.", branch_name),
@@ -572,10 +574,15 @@ mod tests {
             .mkdirs(&format!("{branch_dir}/branch-foo"))
             .await
             .unwrap();
+        file_io
+            .mkdirs(&format!("{branch_dir}/branch-foo/schema"))
+            .await
+            .unwrap();
 
         let bm = BranchManager::new(file_io, table_path);
         assert!(bm.branch_exists("foo").await.unwrap());
         assert!(!bm.branch_exists("bar").await.unwrap());
+        assert!(!bm.branch_exists("foo/schema").await.unwrap());
     }
 
     #[tokio::test]
@@ -586,12 +593,13 @@ mod tests {
         assert!(msg.contains("main"));
     }
 
-    #[tokio::test]
-    async fn test_validate_branch_name_rejects_blank() {
-        let result = BranchManager::validate_branch_name("");
-        assert!(result.is_err());
-        let msg = format!("{}", result.unwrap_err());
-        assert!(msg.contains("blank"), "got: {msg}");
+    #[test]
+    fn test_validate_branch_name_rejects_blank() {
+        for name in ["", "  "] {
+            let err = BranchManager::validate_branch_name(name).unwrap_err();
+            assert!(matches!(err, crate::Error::IdentifierInvalid { .. }));
+            assert!(err.to_string().contains("cannot be empty or whitespace"));
+        }
     }
 
     #[test]
@@ -644,6 +652,8 @@ mod tests {
         write_schema(&file_io, &schema_manager, &test_schema()).await;
 
         let bm = BranchManager::new(file_io.clone(), table_path.clone());
+        assert!(bm.branch_exists(DEFAULT_MAIN_BRANCH).await.unwrap());
+        assert!(bm.drop_branch(DEFAULT_MAIN_BRANCH).await.is_err());
         bm.create_branch("my_branch").await.unwrap();
 
         assert!(bm.branch_exists("my_branch").await.unwrap());

@@ -906,6 +906,7 @@ fn build_orc_leaf_predicate(
         | PredicateOperator::NotBetween
         | PredicateOperator::ArrayContains
         | PredicateOperator::ArraysOverlap
+        | PredicateOperator::IsNaN
         | PredicateOperator::BBoxIntersects
         | PredicateOperator::ArrayContainsAll => None,
     }

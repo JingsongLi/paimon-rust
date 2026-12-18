@@ -140,32 +140,29 @@ impl PkVectorRead {
             self.limit,
             metadata_type,
         )?;
-        // The payload's training metric governs ANN scores, raw fallback and
-        // refinement. Schema/query options cannot reinterpret an existing index.
-        // One payload establishes the metric; the search scorer validates every
-        // other payload against it without serializing extra remote header reads.
+        // The native index scores Top-K with its training metric. Keep it
+        // separate from Java's table metric and check every segment against
+        // the first non-empty payload, including across scheduled buckets.
         if let Some(segment) = plan
             .splits
             .iter()
             .flat_map(|split| &split.ann_segments)
             .find(|segment| segment.row_count > 0)
         {
-            let metric = VectorSearchMetric::from_vindex(
+            params.index_metric = VectorSearchMetric::from_vindex(
                 read_vector_index_header(self.table.file_io(), &segment.path, segment.file_size)
                     .await?
                     .metric,
             );
-            params.metric = metric;
-            params.vector_options.metric = metric.as_str().into();
         }
         if let Some(expected) = &self.expected_distance_metric {
             let expected = VectorSearchMetric::parse(expected)?;
-            if expected != params.metric {
+            if expected != params.index_metric {
                 return Err(crate::Error::DataInvalid {
                     message: format!(
                         "Vector search metric mismatch: query expects {}, but index uses {}",
                         expected.as_str(),
-                        params.metric.as_str()
+                        params.index_metric.as_str()
                     ),
                     source: None,
                 });
@@ -196,7 +193,7 @@ impl PkVectorRead {
             candidates,
             source_splits: plan.splits,
             snapshot_id: plan.snapshot_id,
-            metric: params.metric,
+            metric: params.table_metric,
         })
     }
 }
@@ -375,7 +372,8 @@ async fn search_pk_raw_candidates_batch_with_plan(
             .collect());
     }
 
-    let metric = params.metric;
+    let metric = params.table_metric;
+    let index_metric = params.index_metric;
     let concurrency = params.concurrency;
     let index_type = params.vector_options.index_type.as_deref().unwrap_or("");
     let vector_field = params.vector_field.clone();
@@ -465,7 +463,7 @@ async fn search_pk_raw_candidates_batch_with_plan(
                         |_| Ok(source),
                         |metadata| {
                             verify_segment_metric(
-                                metric,
+                                index_metric,
                                 VectorSearchMetric::from_vindex(metadata.metric),
                             )
                         },
@@ -587,7 +585,7 @@ async fn finish_searches(
     params: &PkVectorSearchParams,
     searches: Vec<OrchestratorSearchResult>,
 ) -> crate::Result<Vec<Vec<PkVectorCandidate>>> {
-    let metric = params.metric;
+    let metric = params.table_metric;
     let refine_factor = params.refine_factor;
     let vector_field = params.vector_field.clone();
 

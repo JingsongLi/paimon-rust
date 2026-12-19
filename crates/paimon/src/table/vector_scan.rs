@@ -49,7 +49,7 @@ pub(super) trait Scan: Sync {
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct VectorScanPlan {
     snapshot: Option<Snapshot>,
-    splits: Vec<SearchScanSplit>,
+    pub(super) splits: Vec<SearchScanSplit>,
     /// Raw work added solely to cover gaps in the scalar indexes.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     scalar_prefilter_ranges: Vec<RowRange>,
@@ -269,7 +269,7 @@ impl PlanContext {
 
 /// Creates query-independent plans for DE or primary-key vector search.
 pub struct VectorScan {
-    table: Table,
+    pub(super) table: Table,
     context: PlanContext,
     scan: VectorScanKind,
     options: HashMap<String, String>,

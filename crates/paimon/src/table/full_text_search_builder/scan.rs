@@ -98,7 +98,7 @@ impl PlanContext {
 #[derive(Clone, serde::Serialize)]
 pub struct FullTextScanPlan {
     snapshot: Option<crate::spec::Snapshot>,
-    splits: Vec<crate::table::SearchScanSplit>,
+    pub(in crate::table) splits: Vec<crate::table::SearchScanSplit>,
 }
 
 impl<'de> serde::Deserialize<'de> for FullTextScanPlan {
@@ -176,7 +176,7 @@ impl FullTextScanPlan {
 /// Full-text planning follows Java FullTextScan: select one snapshot and prune
 /// index manifest entries by partition. Queries and limits belong to the reader.
 pub struct FullTextScan {
-    table: Table,
+    pub(in crate::table) table: Table,
     context: PlanContext,
 }
 

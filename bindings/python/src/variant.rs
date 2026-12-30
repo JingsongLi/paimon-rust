@@ -432,7 +432,13 @@ fn edit(
             paimon::Error::DataTypeInvalid { .. } => PyTypeError::new_err(err.to_string()),
             _ => to_py_err(err),
         })?;
-    if output.is_empty() {
+    if output.is_empty()
+        || output
+            .columns()
+            .iter()
+            .zip(input.columns())
+            .all(|(a, b)| Arc::ptr_eq(a, b))
+    {
         return Ok(column.clone().unbind());
     }
     let children = output

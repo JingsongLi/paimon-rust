@@ -364,8 +364,7 @@ impl<'a> VariantRef<'a> {
         Ok(out)
     }
 
-    /// Look up a literal object key without parsing it as a path.
-    pub fn get_field_by_key(&self, key: &str) -> Result<Option<VariantRef<'a>>> {
+    pub(crate) fn get_field_by_key(&self, key: &str) -> Result<Option<VariantRef<'a>>> {
         let layout = object_layout(self.value, self.pos)?;
         if layout.size < BINARY_SEARCH_THRESHOLD {
             for i in 0..layout.size {

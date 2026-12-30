@@ -109,18 +109,16 @@ pub(super) fn variant_to_pylist(
             result.append(py.None())?;
             continue;
         }
-        let root = VariantRef::new(
+        let selected = VariantRef::project_fields(
             bytes(input.column(0).as_ref(), row)?,
             bytes(input.column(1).as_ref(), row)?,
-            0,
+            &fields,
         )
-        .map_err(invalid)?;
-        if root.kind().map_err(invalid)? != VariantKind::Object {
-            return Err(PyTypeError::new_err("VARIANT root must be an object"));
-        }
+        .map_err(invalid)?
+        .ok_or_else(|| PyTypeError::new_err("VARIANT root must be an object"))?;
         let item = PyDict::new(py);
-        for key in &fields {
-            if let Some(child) = root.get_field_by_key(key).map_err(invalid)? {
+        for (key, field) in fields.iter().zip(selected) {
+            if let Some(child) = field {
                 item.set_item(key, to_python(py, child)?)?;
             }
         }

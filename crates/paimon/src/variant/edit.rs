@@ -98,7 +98,7 @@ impl Edits {
                             continue;
                         }
                         let Some(i) = child.value else {
-                            return data_invalid("Missing intermediate VARIANT path");
+                            return data_invalid("VARIANT parent path does not exist");
                         };
                         fields.push(FieldEntry {
                             key: key.as_str(),
@@ -118,7 +118,7 @@ impl Edits {
                         .iter()
                         .any(|(s, _)| !matches!(s,PathSegment::Index(i) if *i<elements.len()))
                 {
-                    return data_invalid("VARIANT array index out of range");
+                    return data_invalid("VARIANT array insertion is not supported");
                 }
                 let mut offsets = Vec::with_capacity(elements.len());
                 for (i, element) in elements.into_iter().enumerate() {
@@ -135,7 +135,7 @@ impl Edits {
                 }
                 out.finish_array(start, offsets)
             }
-            _ if insert => data_invalid("VARIANT parent must be an object or array"),
+            _ if insert => data_invalid("VARIANT parent is not an object"),
             _ => {
                 out.value.extend_from_slice(value.value_slice()?);
                 Ok(())

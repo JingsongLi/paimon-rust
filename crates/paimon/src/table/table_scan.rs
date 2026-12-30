@@ -2437,7 +2437,10 @@ impl<'a> PaimonTableScan<'a> {
         let (plan, snapshot) = self
             .plan_selection_with_snapshot(&mut stats, consumer)
             .await?;
-        Ok((plan.with_scan_stats(stats), snapshot))
+        Ok((
+            plan.with_scan_stats(stats).with_row_id_source(&self.table),
+            snapshot,
+        ))
     }
 
     fn attach_index_scores(&self, plan: Plan) -> crate::Result<Plan> {

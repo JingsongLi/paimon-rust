@@ -15,7 +15,7 @@
 # specific language governing permissions and limitations
 # under the License.
 
-from typing import BinaryIO, Iterable, Iterator, Optional, Sequence, List, Tuple, TypeVar, Union
+from typing import Dict, overload, BinaryIO, Iterable, Iterator, Optional, Sequence, List, Tuple, TypeVar, Union
 
 import pyarrow
 
@@ -142,6 +142,9 @@ def variant_get_numeric_fields(
     """Extract literal top-level numeric fields as float32 in the requested order."""
     ...
 
+@overload
+def variant_get(column: pyarrow.Array, path: Dict[str, pyarrow.DataType]) -> Dict[str, pyarrow.Array]: ...
+@overload
 def variant_get(
     column: pyarrow.Array, path: str, data_type: pyarrow.DataType
 ) -> pyarrow.Array:

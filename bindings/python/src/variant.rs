@@ -27,6 +27,8 @@ use pyo3::types::{PyDict, PyList};
 
 use crate::error::to_py_err;
 
+mod projection;
+
 /// Extract one exact path or a mapping of paths to requested Arrow types.
 #[pyfunction]
 #[pyo3(signature=(column,path,data_type=None))]
@@ -450,6 +452,7 @@ fn edit(
 pub fn register_module(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     let this = PyModule::new(py, "data")?;
     this.add_function(wrap_pyfunction!(variant_get, &this)?)?;
+    this.add_function(wrap_pyfunction!(projection::variant_to_pylist, &this)?)?;
     this.add_function(wrap_pyfunction!(variant_get_numeric_fields, &this)?)?;
     this.add_function(wrap_pyfunction!(variant_set, &this)?)?;
     this.add_function(wrap_pyfunction!(variant_replace, &this)?)?;

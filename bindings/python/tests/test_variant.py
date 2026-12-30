@@ -381,6 +381,16 @@ def test_variant_get_numeric_fields_returns_ordered_fixed_size_lists():
         variant_get_numeric_fields(column, [])
 
 
+def test_project_literal_fields():
+    from pypaimon_rust.data import variant_to_pylist
+
+    array = pa.StructArray.from_arrays([
+        pa.array([b"\x02\x01\x00\x00\x02\x0c\x07", None]),
+        pa.array([b"\x01\x01\x00\x03a.b", None]),
+    ], names=["value", "metadata"], mask=pa.array([False, True]))
+    assert variant_to_pylist(array, ["a.b", "absent"]) == [{"a.b": 7}, None]
+
+
 def test_typed_variant_edits_preserve_metadata_and_nulls():
     from pypaimon_rust.data import variant_replace, variant_set
     array = pa.StructArray.from_arrays([

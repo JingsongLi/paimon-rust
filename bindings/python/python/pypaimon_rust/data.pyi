@@ -15,7 +15,8 @@
 # specific language governing permissions and limitations
 # under the License.
 
-from typing import Any, BinaryIO, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple, TypeVar, Union, overload
+from typing import Any, Dict, List, overload
+from typing import BinaryIO, Iterable, Iterator, Optional, Sequence, TypeVar, Union
 
 import pyarrow
 
@@ -23,9 +24,12 @@ from .uri_reader import UriReaderFactory
 
 _T = TypeVar("_T")
 
-def window_indices(row_ids: pyarrow.Int64Array, windows: Sequence[Tuple[int, int, int]],
-                   offsets: Sequence[int], constant_pad: bool
-                   ) -> Tuple[List[int], List[Tuple[List[Optional[int]], List[bool]]]]:
+def window_indices(
+    row_ids: pyarrow.Int64Array,
+    windows: Sequence[tuple[int, int, int]],
+    offsets: Sequence[int],
+    constant_pad: bool,
+) -> tuple[list[int], list[tuple[list[Optional[int]], list[bool]]]]:
     """Return unique row IDs and per-window inverse positions with padding flags."""
     ...
 
@@ -163,11 +167,11 @@ def variant_get(
     """
     ...
 
-def variant_set(column: pyarrow.StructArray, updates: Mapping[str, pyarrow.Array]) -> pyarrow.StructArray:
+def variant_set(column: pyarrow.StructArray, updates: dict[str, pyarrow.Array]) -> pyarrow.StructArray:
     """Replace paths or insert final object keys. A length-one array broadcasts."""
     ...
 
-def variant_replace(column: pyarrow.StructArray, updates: Mapping[str, pyarrow.Array], *,
+def variant_replace(column: pyarrow.StructArray, updates: dict[str, pyarrow.Array], *,
                     strict: bool = False) -> pyarrow.StructArray:
     """Replace exact existing paths. A length-one array broadcasts."""
     ...

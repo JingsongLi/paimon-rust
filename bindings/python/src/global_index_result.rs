@@ -73,7 +73,7 @@ impl PyGlobalIndexResult {
                 .zip(hits.scores.iter().copied())
                 .collect()
         });
-        Ok(move |id| scores.get(&id.wrapping_sub_signed(self.offset)).copied())
+        Ok(move |id: u64| scores.get(&id.wrapping_sub_signed(self.offset)).copied())
     }
 
     fn derived(slf: &Bound<'_, Self>, inner: GlobalIndexResult, shift: i64) -> Self {

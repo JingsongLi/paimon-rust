@@ -1503,9 +1503,9 @@ impl PyTableRead {
         };
         self.read_splits(
             py,
+            self.configured_read()?.with_ordered(ordered),
             splits,
             parallelism,
-            ordered,
             blob_parallelism,
             include_row_kind,
         )
@@ -1514,17 +1514,13 @@ impl PyTableRead {
     fn read_splits(
         &self,
         py: Python<'_>,
+        mut read: TableRead<'_>,
         splits: &[DataSplit],
         parallelism: Option<usize>,
-        ordered: bool,
         blob_parallelism: Option<usize>,
         include_row_kind: Option<bool>,
     ) -> PyResult<(SchemaRef, ArrowRecordBatchStream)> {
         py.detach(|| {
-            // Validate config (e.g. projection) before the empty-splits fast
-            // path so an invalid projection fails consistently regardless of
-            // how many splits are passed.
-            let mut read = self.configured_read()?;
             if let Some(workers) = blob_parallelism {
                 read = read.with_blob_parallelism(workers).map_err(to_py_err)?;
             }
@@ -1544,10 +1540,7 @@ impl PyTableRead {
                 };
                 (read, policy.workers)
             };
-            let read = read
-                .with_parallelism(parallelism)
-                .map_err(to_py_err)?
-                .with_ordered(ordered);
+            let read = read.with_parallelism(parallelism).map_err(to_py_err)?;
             let splits = runtime()
                 .block_on(read.authorize_splits(splits))
                 .map_err(to_py_err)?;
@@ -1578,19 +1571,62 @@ impl PyTableRead {
     fn read_row_ids(
         &self,
         py: Python<'_>,
-        index: &PyRowIdReadIndex,
+        index: &Bound<'_, PyAny>,
         row_ids: &Bound<'_, PyAny>,
         parallelism: Option<usize>,
         blob_parallelism: Option<usize>,
     ) -> PyResult<PyRecordBatchReader> {
         let requested = row_id_array(row_ids)?;
-        // A dataset lookup must reject out-of-range IDs before opening any file.
-        let splits = index.selection(py, &requested, true)?;
-        let (schema, stream) =
-            self.read_splits(py, &splits, parallelism, true, blob_parallelism, None)?;
-        let column = schema.index_of("_ROW_ID").map_err(|_| {
-            PyValueError::new_err("read_row_ids requires _ROW_ID in the projection")
-        })?;
+        // A dataset has a strict domain. A one-shot plan may already have
+        // pruned absent IDs, so report them together with filtered-out rows.
+        let splits = if index.is_instance_of::<PyPlan>() {
+            PyRowIdReadIndex::new(py, index)?.selection(py, &requested, false)?
+        } else {
+            index
+                .extract::<PyRef<'_, PyRowIdReadIndex>>()?
+                .selection(py, &requested, true)?
+        };
+        use paimon::spec::{BigIntType, ROW_ID_FIELD_ID, ROW_ID_FIELD_NAME};
+
+        // Keep the caller's physical projection (including nested read types) intact.
+        // Only the gather needs an ID when the caller did not select it.
+        let mut builder = self.builder(&self.table)?;
+        let mut read = builder.new_read().map_err(to_py_err)?;
+        let hidden = !read.read_type().iter().any(|f| f.id() == ROW_ID_FIELD_ID);
+        if hidden {
+            let mut fields = read.read_type().to_vec();
+            fields.push(DataField::new(
+                ROW_ID_FIELD_ID,
+                ROW_ID_FIELD_NAME.to_owned(),
+                DataType::BigInt(BigIntType::new()),
+            ));
+            read = builder
+                .with_read_type(fields)
+                .new_read()
+                .map_err(to_py_err)?;
+        }
+        let (mut schema, stream) = self.read_splits(
+            py,
+            read.with_ordered(true),
+            &splits,
+            parallelism,
+            blob_parallelism,
+            None,
+        )?;
+        let column = schema
+            .index_of(ROW_ID_FIELD_NAME)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        if hidden {
+            let mut output = schema.as_ref().clone();
+            output.fields = output
+                .fields
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| *i != column)
+                .map(|(_, field)| field.clone())
+                .collect();
+            schema = Arc::new(output);
+        }
         let batches = py.detach(|| -> PyResult<Vec<RecordBatch>> {
             let input = runtime()
                 .block_on(stream.try_collect::<Vec<_>>())
@@ -1621,6 +1657,11 @@ impl PyTableRead {
                     None,
                 )
                 .map_err(|err| PyValueError::new_err(err.to_string()))?;
+            }
+            if hidden {
+                for batch in &mut out {
+                    batch.remove_column(column);
+                }
             }
             Ok(out)
         })?;

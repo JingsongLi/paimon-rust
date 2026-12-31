@@ -32,7 +32,9 @@ use base64::{engine::general_purpose, Engine as _};
 mod edit;
 pub use edit::{variant_replace, variant_set};
 mod numeric;
-pub(crate) use numeric::VariantFloat32Projection;
+pub(crate) use numeric::VariantObjectProjection;
+#[cfg(feature = "internal-api")]
+pub use numeric::VariantProjection;
 mod inference;
 pub(crate) use inference::VariantShreddingInferenceSession;
 

@@ -1606,6 +1606,14 @@ impl PyRecordBatchReader {
         }
     }
 
+    pub(crate) fn project_columns(&mut self, columns: Vec<(String, Vec<String>)>) -> PyResult<()> {
+        let error = |err| PyValueError::new_err(format!("Cannot project read output: {err}"));
+        let schema = project_schema(&self.schema, &columns).map_err(error)?;
+        self.map_batches(schema, move |batch, output| {
+            project_batch(&batch, &columns, output).map_err(error)
+        })
+    }
+
     fn map_batches(
         &mut self,
         schema: SchemaRef,
@@ -1716,12 +1724,7 @@ impl PyRecordBatchReader {
         mut slf: PyRefMut<'py, Self>,
         columns: &Bound<'_, PyAny>,
     ) -> PyResult<PyRefMut<'py, Self>> {
-        let columns = projection_columns(columns)?;
-        let error = |err| PyValueError::new_err(format!("Cannot project read output: {err}"));
-        let schema = project_schema(&slf.schema, &columns).map_err(error)?;
-        slf.map_batches(schema, move |batch, output| {
-            project_batch(&batch, &columns, output).map_err(error)
-        })?;
+        slf.project_columns(projection_columns(columns)?)?;
         Ok(slf)
     }
 

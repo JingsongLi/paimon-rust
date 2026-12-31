@@ -151,6 +151,26 @@ def test_merge_empty_update_still_precedes_delete():
     assert MergeBatchExecution.for_deletes(batch.schema, matched).execute(batch).to_pylist() == [{"_ROW_ID": 11}]
 
 
+def test_merge_execution_resolves_aliased_row_id_once():
+    from pypaimon_rust import MergeAssignment, MergeBatchExecution, WhenMatched
+
+    rows = pa.table({"t.rid": [7, 8], "t.v": [10, 20]})
+    row_id = pa.field("rid", pa.int64(), nullable=False, metadata={"id": "kept"})
+    schema = pa.schema([row_id], metadata={"table": "test"})
+    updates = schema.append(pa.field("v", pa.int64()))
+    clauses = [WhenMatched.delete("t.rid = 7"), WhenMatched.update({"v": MergeAssignment.literal(33)})]
+    matched = MergeBatchExecution.for_matched(rows.schema, updates, clauses)
+    delete = MergeBatchExecution.for_deletes(rows.schema, clauses, output_schema=schema)
+    for batch in (rows, rows.to_batches()[0]):
+        changed, ids = matched.execute(batch)
+        assert changed.schema.equals(updates, check_metadata=True)
+        assert changed.to_pylist() == [{"rid": 8, "v": 33}]
+        assert ids.to_pylist() == [7]
+        deleted = delete.execute(batch)
+        assert deleted.schema.equals(schema, check_metadata=True)
+        assert deleted.to_pylist() == [{"rid": 7}]
+
+
 def test_merge_plan_validates_references_at_planning_time():
     from pypaimon_rust import MergeAssignment as A, MergePlan, WhenMatched
 
@@ -999,7 +1019,8 @@ def test_index_captured_row_id_selections():
         assert rows.column("id").to_pylist() == [1, 4]
         assert len(index.select(pa.array([2]))) == 1
 
-        overlap = RowIdReadIndex(splits * 2)
+        assert RowIdReadIndex.for_lookup(plan).position_count() == index.position_count()
+        overlap = RowIdReadIndex.for_lookup(splits * 2)
         assert overlap.position_count() is None
         assert len(overlap.select(pa.array([3]))) == 2
         with pytest.raises(IndexError):
@@ -1189,6 +1210,14 @@ def test_row_tracking_append_row_ranges_keep_global_row_ids():
         rows = pa.Table.from_batches(builder.new_read().read(plan.splits()))
 
         assert rows.column("id").to_pylist() == [4, 5]
+
+        ids = pa.array([1, 5, 3, 3, 0, 8], type=pa.int64()).slice(1)
+        selected = table.new_read_builder().with_projection(["id", "_ROW_ID"]).with_row_ranges(ids)
+        selected.with_filter({"method": "greaterThan", "field": "id", "literals": [1]})
+        plan = pickle.loads(pickle.dumps(selected.new_scan().plan()))
+        rows = pa.Table.from_batches(selected.new_read().read(plan))
+        assert rows.to_pydict() == {"id": [4, 6], "_ROW_ID": [3, 5]}
+        assert not selected.with_row_ranges(pa.array([], type=pa.int64())).new_scan().plan()
 
         chunk_builder = table.new_read_builder().with_projection(["id"])
         chunks = (

@@ -108,9 +108,9 @@ class TableSchema:
     def comment(self) -> Optional[str]: ...
 
 class SplitFile:
+    """A physical data file referenced by a split."""
     @property
     def file_format(self) -> Optional[str]: ...
-    """A physical data file referenced by a split."""
     @property
     def path(self) -> str: ...
     @property
@@ -152,8 +152,8 @@ class Split:
     def deserialize(state: bytes, *, schema: Optional[TableSchema] = None) -> "Split":
         """Decode a Java SplitSerializer v1 frame. Supply the source schema for partition and file fields."""
         ...
-    def convert_to_raw_files(self, schema: TableSchema, columns: Optional[List[str]] = None) -> Optional[List[SplitFile]]:
-        """Return independently readable files, or None if a Paimon reader is required."""
+    def convert_to_raw_files(self) -> Optional[List[SplitFile]]:
+        """Return the physical files for a raw-convertible split, without applying a projection."""
         ...
     def files(self) -> List[SplitFile]:
         """Data files in read order, with resolved paths and physical sizes in bytes."""
@@ -287,7 +287,7 @@ class RowIdReadIndex:
         ...
     def position_count(self) -> Optional[int]: ...
     def row_ids_at(self, positions: Sequence[int]) -> pyarrow.Int64Array:
-        """Resolve positions in input order, including repeats, for select() and take_indices()."""
+        """Resolve positions in input order, including repeats, for select()."""
         ...
     def select(self, row_ids: pyarrow.Int64Array, *, exact: bool = False) -> Plan:
         """Intersect with the indexed ranges. With exact=True, raise KeyError for the first missing ID.
@@ -295,13 +295,6 @@ class RowIdReadIndex:
         The index retains the original file selections. It has no scan snapshot ID.
         """
         ...
-    @staticmethod
-    def take_indices(found: pyarrow.Int64Array, requested: pyarrow.Int64Array) -> pyarrow.Int64Array:
-        """Return positions in request order. Found IDs must be unique.
-        Raise KeyError listing missing IDs once in first-request order.
-        """
-        ...
-
 class RowIdPlan:
     """Route integer Arrow arrays or chunks within one captured file index.
 
@@ -749,11 +742,15 @@ class RecordBatchReader:
         ...
 
 class TableRead:
-    def read_row_ids(self, index: Union[RowIdReadIndex, Plan], row_ids: pyarrow.Int64Array, *,
+    def raw_files(self, split: Split) -> Optional[List[SplitFile]]:
+        """Return complete files covering this projection by name, or None if table processing is required."""
+        ...
+    def read_row_ids(self, plan: Plan, row_ids: pyarrow.Int64Array, *,
                      parallelism: Optional[int] = None, blob_parallelism: Optional[int] = None) -> RecordBatchReader:
-        """Materialize rows in request order, including duplicates.
+        """Gather a selected plan in request order, including duplicates.
         The physical _ROW_ID is only returned when explicitly projected.
-        An index rejects out-of-domain IDs before reading. A plan reports all missing IDs together.
+        Use RowIdReadIndex.select(row_ids, exact=True) to restrict a dataset before reading.
+        Missing or filtered rows raise KeyError in first-request order.
         """
         ...
     def preload_blob_descriptors(self, index: RowIdReadIndex, max_bytes: int) -> pyarrow.Table:

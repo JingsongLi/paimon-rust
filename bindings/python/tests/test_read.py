@@ -1052,32 +1052,32 @@ def test_index_captured_row_id_selections():
         assert index.row_ids_at([1, 0]).equals(RowIdReadIndex(splits).row_ids_at([1, 0]))
         reader = table.new_read_builder().with_projection(["name", "_ROW_ID"]).new_read()
         ids = pa.array([1, 3, 2, 0, 2]).slice(1)
-        result = pa.RecordBatchReader.from_stream(reader.read_row_ids(index, ids)).read_all()
+        result = pa.RecordBatchReader.from_stream(reader.read_row_ids(index.select(ids, exact=True), ids)).read_all()
         assert result.to_pydict() == {"name": ["d", "c", "a", "c"], "_ROW_ID": [3, 2, 0, 2]}
-        assert list(reader.read_row_ids(index, ids.slice(0, 0), blob_parallelism=2)) == []
+        assert list(reader.read_row_ids(plan, ids.slice(0, 0), blob_parallelism=2)) == []
         with pytest.raises(ValueError, match="must be greater than zero"):
-            reader.read_row_ids(index, ids, blob_parallelism=0)
+            reader.read_row_ids(index.select(ids, exact=True), ids, blob_parallelism=0)
         with pytest.raises(KeyError, match="outside Dataset: 1"):
-            reader.read_row_ids(index, pa.array([0, 1]))
+            index.select(pa.array([0, 1]), exact=True)
         # The captured index contains row 0 but the reader can still filter it out.
         filtered = (table.new_read_builder().with_projection(["name", "_ROW_ID"])
                     .with_filter({"method": "equal", "field": "name", "literals": ["c"]}))
         with pytest.raises(KeyError, match=r"Row IDs not found: \[0\]"):
-            filtered.new_read().read_row_ids(index, pa.array([0, 2, 0]))
+            filtered.new_read().read_row_ids(plan, pa.array([0, 2, 0]))
         with pytest.raises(KeyError, match="outside Dataset: 9"):
-            reader.read_row_ids(index, pa.array([9, 9]))
+            index.select(pa.array([9, 9]), exact=True)
         with pytest.raises(KeyError, match=r"Row IDs not found: \[9, 0, 1\]"):
             filtered.new_read().read_row_ids(plan, pa.array([9, 0, 1, 2, 9]))
         for projected in (builder, table.new_read_builder().with_projection(["name"])):
             read = projected.new_read()
             expected = pa.RecordBatchReader.from_stream(read.read_arrow(plan)).schema
-            selected = pa.RecordBatchReader.from_stream(read.read_row_ids(index, ids)).read_all()
+            selected = pa.RecordBatchReader.from_stream(read.read_row_ids(index.select(ids, exact=True), ids)).read_all()
             assert pa.RecordBatchReader.from_stream(read.read_row_ids(plan, ids)).read_all().equals(selected)
             assert selected.schema.equals(expected, check_metadata=True)
             assert selected["name"].to_pylist() == ["d", "c", "a", "c"]
-            assert read.read_row_ids(index, ids.slice(0, 0)).schema.equals(expected)
+            assert read.read_row_ids(plan, ids.slice(0, 0)).schema.equals(expected)
         with_kind = table.new_read_builder().with_projection(["id"]).with_include_row_kind(True).new_read()
-        selected = pa.RecordBatchReader.from_stream(with_kind.read_row_ids(index, ids)).read_all()
+        selected = pa.RecordBatchReader.from_stream(with_kind.read_row_ids(index.select(ids, exact=True), ids)).read_all()
         assert selected.column_names == ["rowkind", "id"]
         assert selected["id"].to_pylist() == [4, 3, 1, 3]
         assert index.position_count() == 3
@@ -1140,22 +1140,25 @@ def test_indexed_read_checks_membership_before_opening_data_files(tmp_path):
     for path in files:
         path.rename(path.with_suffix(".hidden"))
     with pytest.raises(KeyError, match="outside Dataset: 9"):
-        builder.new_read().read_row_ids(index, pa.array([0, 9]))
+        index.select(pa.array([0, 9]), exact=True)
 
 
-def test_row_id_take_indices():
-    take = RowIdReadIndex.take_indices
-    found = pa.array([0, 9, 4, 2**63 - 1]).slice(1)
-    requested = pa.array([4, 2**63 - 1, 9, 4])
-    assert found.take(take(found, requested)).equals(requested)
-    empty = pa.array([], type=pa.int64())
-    assert take(empty, empty).equals(empty)
-    with pytest.raises(KeyError, match=r"Row IDs not found: \[9, 0, 1\]"):
-        take(pa.array([2]), pa.array([9, 0, 2, 9, 1, 0]))
+def test_row_id_gather_reads_only_the_supplied_plan(tmp_path):
+    table = _make_append_position_table(str(tmp_path), row_tracking=True)
+    builder = table.new_read_builder().with_projection(["id"])
+    plan = builder.new_scan().plan()
+    reader = builder.new_read()
+    ids = pa.array([0, 0])
+    index = RowIdReadIndex(plan)
+    with pytest.raises(TypeError):
+        reader.read_row_ids(index, ids)
+    with pytest.raises(ValueError, match="null"):
+        reader.read_row_ids(plan, pa.array([0, None]))
     with pytest.raises(RuntimeError, match="Duplicate"):
-        take(pa.array([4, 4]), pa.array([4]))
-    with pytest.raises(RuntimeError, match="Null"):
-        take(found, pa.array([4, None]))
+        reader.read_row_ids(Plan(plan.snapshot_id(), plan.splits() * 2), ids)
+    with pytest.raises(KeyError, match=r"Row IDs not found: \[0\]"):
+        reader.read_row_ids(plan[:0], ids)
+    assert pa.RecordBatchReader.from_stream(reader.read_row_ids(index.select(ids), ids)).read_all().num_rows == 2
 
 
 def test_with_row_ranges():
@@ -2171,10 +2174,13 @@ def test_preload_managed_blob_descriptors(tmp_path):
     builder = table.new_read_builder().with_projection(["payload", "caption", "_ROW_ID"])
     splits = builder.new_scan().plan().splits()[::-1]
     assert len(splits) == 2
+    all_columns = table.new_read_builder().new_read()
+    blob = table.new_read_builder().with_projection(["payload"]).new_read()
+    scalars = table.new_read_builder().with_projection(["id", "caption"]).new_read()
     for split in splits:
-        assert split.convert_to_raw_files(table.schema()) is None
-        assert split.convert_to_raw_files(table.schema(), ["payload"]) is None
-        files = split.convert_to_raw_files(table.schema(), ["id", "caption"])
+        assert all_columns.raw_files(split) is None
+        assert blob.raw_files(split) is None
+        files = scalars.raw_files(split)
         assert len(files) == 1 and files[0].file_format == "parquet"
     index = RowIdReadIndex(splits)
     read = builder.new_read()
@@ -3703,13 +3709,15 @@ def test_split_raw_files_use_physical_format_and_projection(tmp_path):
         writer = write.new_write()
         writer.write_arrow(pa.record_batch([pa.array([i], pa.int32())], names=["id"]))
         write.new_commit().commit(writer.prepare_commit())
-    schema = table.schema()
     plan = table.new_read_builder().new_scan().plan()
-    files = [f for s in plan.splits() for f in s.convert_to_raw_files(schema, ["id"])]
+    read = table.new_read_builder().with_projection(["id"]).new_read()
+    files = [f for s in plan.splits() for f in s.convert_to_raw_files()]
+    assert [f.path for f in files] == [f.path for s in plan.splits() for f in read.raw_files(s)]
     assert sorted(f.file_format for f in files) == ["orc", "parquet"]
-    assert all(s.convert_to_raw_files(schema, ["_ROW_ID"]) is None for s in plan.splits())
+    row_ids = table.new_read_builder().with_projection(["_ROW_ID"]).new_read()
+    assert all(row_ids.raw_files(s) is None for s in plan.splits())
     limited = table.new_read_builder().with_row_ranges([(1, 1)]).new_scan().plan()
-    assert limited and all(s.convert_to_raw_files(schema) is None for s in limited.splits())
+    assert limited and all(read.raw_files(s) is None for s in limited.splits())
 
 
 def test_raw_files_check_write_columns_after_projection_pruning(tmp_path):
@@ -3726,5 +3734,29 @@ def test_raw_files_check_write_columns_after_projection_pruning(tmp_path):
     write.new_commit().commit(writer.prepare_commit())
     plan = table.new_read_builder().with_projection(["id"]).new_scan().plan()
     split, = plan.splits()
-    assert split.convert_to_raw_files(table.schema(), ["name"]) is None
-    assert len(split.convert_to_raw_files(table.schema(), ["id"])) == 1
+    assert table.new_read_builder().with_projection(["name"]).new_read().raw_files(split) is None
+    assert len(table.new_read_builder().with_projection(["id"]).new_read().raw_files(split)) == 1
+
+
+def test_raw_file_projection_reuses_schema_but_checks_each_split(tmp_path):
+    ctx = SQLContext()
+    ctx.register_catalog("paimon", {"warehouse": str(tmp_path)})
+    ctx.sql("CREATE SCHEMA paimon.db")
+    names = [f"col_{i}" for i in range(256)]
+    columns = ", ".join(f"{name} INT" for name in names)
+    ctx.sql(f"""CREATE TABLE paimon.db.wide ({columns}) WITH (
+        'row-tracking.enabled' = 'true', 'write-only' = 'true', 'file.format' = 'parquet')""")
+    table = PaimonCatalog({"warehouse": str(tmp_path)}).get_table("db.wide")
+    write = table.new_batch_write_builder()
+    writer = write.new_write()
+    writer.write_arrow(pa.record_batch([pa.array([1, 2], pa.int32())] * len(names), names=names))
+    write.new_commit().commit(writer.prepare_commit())
+    split, = table.new_read_builder().new_scan().plan().splits()
+    selected, = table.new_read_builder().with_row_ranges([(1, 1)]).new_scan().plan().splits()
+    reader = table.new_read_builder().with_projection(names[::-1]).new_read()
+    for source in (split, selected, split):
+        files = reader.raw_files(source)
+        if source is selected:
+            assert files is None
+        else:
+            assert [f.path for f in files] == [f.path for f in source.files()]

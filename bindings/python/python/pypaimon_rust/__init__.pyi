@@ -46,7 +46,7 @@ class RowIdExistenceConflict(RuntimeError):
     current_row_count: Optional[int]
 
 class TemporalIndex:
-    """Sort a source once by group, time and row ID for repeated temporal joins."""
+    """Sort once by group, time and row ID. Times must be non-null int64, float32 or float64."""
     def __init__(self, keys: pyarrow.RecordBatch, times: pyarrow.Array, row_ids: pyarrow.Array) -> None: ...
     @property
     def row_ids(self) -> pyarrow.Int64Array: ...
@@ -56,10 +56,6 @@ class TemporalIndex:
                       exact: bool = True, tolerance: Optional[float] = None,
                       preceding: Optional[float] = None, following: Optional[float] = None,
                       closed: str = "both") -> pyarrow.RecordBatch: ...
-
-class TemporalGroups:
-    def __init__(self, keys: pyarrow.RecordBatch) -> None: ...
-    def bounds(self, keys: pyarrow.RecordBatch) -> pyarrow.RecordBatch: ...
 
 class TemporalGather:
     def __init__(self, ids: pyarrow.Array, matches: Sequence[pyarrow.Array]) -> None: ...
@@ -80,12 +76,6 @@ class TemporalWindows:
         """Map output names to an operation or (source column, operation) in output order."""
         ...
     def aggregate(self, values: pyarrow.Array, operation: str) -> pyarrow.Array: ...
-
-def temporal_match(
-    times: pyarrow.Array, targets: pyarrow.Array, starts: pyarrow.Array, ends: pyarrow.Array,
-    mode: str, exact: bool = True, tolerance: Optional[float] = None,
-    preceding: Optional[float] = None, following: Optional[float] = None, left_closed: bool = True, right_closed: bool = True,
-) -> pyarrow.RecordBatch: ...
 
 class DataField:
     def __init__(self, id: int, name: str, data_type: Union[str, Dict[str, Any]],
@@ -505,7 +495,6 @@ class MergeBatchExecution(Generic[_ActionResult]):
     def for_matched(
         input_schema: Optional[pyarrow.Schema], output_schema: pyarrow.Schema,
         when_matched: Sequence[WhenMatched], on_pairs: Sequence[Tuple[str, str]] = (),
-        callable_input_columns: Sequence[str] = (),
     ) -> "MergeBatchExecution[Tuple[pyarrow.Table, pyarrow.Int64Array]]":
         """Return updates and deleted row IDs together for a complete group of joined rows.
 
@@ -516,7 +505,6 @@ class MergeBatchExecution(Generic[_ActionResult]):
     def for_updates(
         input_schema: Optional[pyarrow.Schema], output_schema: pyarrow.Schema,
         when_matched: Sequence[WhenMatched], on_pairs: Sequence[Tuple[str, str]] = (),
-        callable_input_columns: Sequence[str] = (),
     ) -> "MergeBatchExecution[pyarrow.Table]": ...
     @staticmethod
     def for_deletes(
@@ -2361,8 +2349,8 @@ class VectorSearchBuilder:
     def with_multi_vector(
         self, vectors: Sequence[Sequence[float]]
     ) -> "VectorSearchBuilder": ...
-    def with_option(self, key: str, value: str) -> "VectorSearchBuilder": ...
-    def with_options(self, options: Dict[str, str]) -> "VectorSearchBuilder": ...
+    def with_option(self, key: str, value: Optional[str]) -> "VectorSearchBuilder": ...
+    def with_options(self, options: Dict[str, Optional[str]]) -> "VectorSearchBuilder": ...
     def with_filter(self, predicate: Dict[str, Any]) -> "VectorSearchBuilder": ...
     def with_partition_filter(self, predicate: Dict[str, Any]) -> "VectorSearchBuilder":
         """Add a partition-only predicate, resolved by table field names."""

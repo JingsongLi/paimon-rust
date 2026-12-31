@@ -3085,6 +3085,31 @@ def test_conflicting_explicit_selector_and_ordinary_partition_filter_return_no_r
         assert _read_partition_ids(builder, builder.new_scan().plan()) == []
 
 
+def test_indexed_lookup_restores_only_valid_state_for_its_table(tmp_path):
+    import json
+    import pickle
+
+    ctx = SQLContext()
+    ctx.register_catalog("paimon", {"warehouse": str(tmp_path)})
+    ctx.sql("CREATE SCHEMA paimon.rdb")
+    ctx.sql("CREATE TABLE paimon.rdb.t (id INT) WITH ("
+            "'bucket'='-1', 'data-evolution.enabled'='true', 'row-tracking.enabled'='true')")
+    ctx.sql("INSERT INTO paimon.rdb.t (id) VALUES (1), (2)")
+    table = PaimonCatalog({"warehouse": str(tmp_path)}).get_table("rdb.t")
+    table.new_global_index_build_builder().with_index_type("btree").with_index_column("id").execute()
+    lookup = table.new_read_builder().new_indexed_lookup("id")
+    restore, (source, state) = lookup.__reduce__()
+    for changes in ({"required": []}, {"required": [{"from": 3, "to": 1}]},
+                    {"entries": []}, {"uuid": "replaced"}):
+        with pytest.raises(ValueError, match="lookup|Lookup"):
+            restore(source, json.dumps(dict(json.loads(state), **changes)).encode())
+    for options in ({"scan.file-creation-time-millis": "4102444800000"}, {"incremental-between": "1,2"}):
+        view = table.new_read_builder(options).with_snapshot(lookup.snapshot()).new_indexed_lookup("id")
+        for reader in (view, pickle.loads(pickle.dumps(view))):
+            assert reader.plan([1]).file_paths() == lookup.plan([1]).file_paths()
+            assert reader.plan([1]).snapshot_id() == lookup.snapshot().id()
+
+
 @pytest.mark.parametrize("kind", ["btree", "bitmap"])
 @pytest.mark.parametrize("key, needle", [("id", 1), ("name", "a")])
 def test_indexed_lookup_requires_exact_snapshot_coverage(tmp_path, kind, key, needle):
@@ -3100,9 +3125,7 @@ def test_indexed_lookup_requires_exact_snapshot_coverage(tmp_path, kind, key, ne
     table.new_global_index_build_builder().with_index_type(kind).with_index_column(key).execute()
     lookup = table.new_read_builder().new_indexed_lookup(key)
     import pickle
-    captured = table.new_read_builder().plan_indexed_lookup(key)
-    payload = pickle.dumps(captured)
-    assert captured.snapshot().id() == lookup.snapshot().id()
+    payload = pickle.dumps(lookup)
     pinned = lookup.snapshot().id()
     assert not lookup.plan([]).splits()
     assert lookup.plan([needle]).used_global_index()
@@ -3110,12 +3133,10 @@ def test_indexed_lookup_requires_exact_snapshot_coverage(tmp_path, kind, key, ne
     ctx.sql("INSERT INTO paimon.rdb.t (id, name) VALUES (1, 'a')")
     with pytest.raises(ValueError, match="incomplete"):
         table.new_read_builder().new_indexed_lookup(key)
-    worker_lookup = pickle.loads(payload).open(table)
+    worker_lookup = pickle.loads(payload)
     assert worker_lookup.snapshot().id() == pinned
     assert worker_lookup.plan([needle]).file_paths() == lookup.plan([needle]).file_paths()
-    pinned_plan = table.new_read_builder().with_snapshot(lookup.snapshot()).plan_indexed_lookup(key)
-    assert pinned_plan.snapshot().id() == pinned
-    assert pinned_plan.open(table).plan([needle]).file_paths() == lookup.plan([needle]).file_paths()
+    assert pickle.loads(pickle.dumps(worker_lookup)).plan([needle]).snapshot_id() == pinned
     restored = table.new_read_builder().with_snapshot(lookup.snapshot()).new_indexed_lookup(key)
     assert restored.plan([needle]).snapshot_id() == pinned
     dtype = pa.int32() if key == "id" else pa.string()

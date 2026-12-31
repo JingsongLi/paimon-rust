@@ -65,6 +65,27 @@ impl PyFullTextSearchBuilder {
 
 #[pymethods]
 impl PyFullTextSearchBuilder {
+    fn __reduce__(slf: &Bound<'_, Self>) -> PyResult<SearchPickle> {
+        let builder = slf.borrow();
+        SearchSource::new(
+            &builder.table,
+            &builder.origin,
+            FullTextSearchState::capture(&builder.inner),
+        )
+        .reduce(slf.get_type())
+    }
+
+    #[staticmethod]
+    fn _restore(table: &crate::table::PyTable, state: &[u8]) -> PyResult<Self> {
+        let source: SearchSource<FullTextSearchState> = SearchSource::restore(table, state)?;
+        let inner = source.config.bind(&source.table).into_owned();
+        Ok(Self {
+            table: source.table,
+            origin: source.origin,
+            inner,
+        })
+    }
+
     #[pyo3(signature = (snapshot))]
     fn with_snapshot<'py>(
         mut slf: PyRefMut<'py, Self>,
@@ -110,7 +131,7 @@ impl PyFullTextSearchBuilder {
         mut slf: PyRefMut<'py, Self>,
         predicate: &Bound<'_, PyDict>,
     ) -> PyResult<PyRefMut<'py, Self>> {
-        let filter = dict_to_table_predicate(predicate, slf.table.schema(), true)?;
+        let filter = dict_to_partition_predicate(predicate, slf.table.schema())?;
         slf.inner.with_partition_filter(filter).map_err(to_py_err)?;
         Ok(slf)
     }

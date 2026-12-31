@@ -45,6 +45,18 @@ class RowIdExistenceConflict(RuntimeError):
     current_first_row_id: Optional[int]
     current_row_count: Optional[int]
 
+class TemporalIndex:
+    """Sort a source once by group, time and row ID for repeated temporal joins."""
+    def __init__(self, keys: pyarrow.RecordBatch, times: pyarrow.Array, row_ids: pyarrow.Array) -> None: ...
+    @property
+    def row_ids(self) -> pyarrow.Int64Array: ...
+    @property
+    def times(self) -> pyarrow.Array: ...
+    def match_indices(self, keys: pyarrow.RecordBatch, targets: pyarrow.Array, mode: str, *,
+                      exact: bool = True, tolerance: Optional[float] = None,
+                      preceding: Optional[float] = None, following: Optional[float] = None,
+                      closed: str = "both") -> pyarrow.RecordBatch: ...
+
 class TemporalGroups:
     def __init__(self, keys: pyarrow.RecordBatch) -> None: ...
     def bounds(self, keys: pyarrow.RecordBatch) -> pyarrow.RecordBatch: ...
@@ -255,6 +267,10 @@ class Plan:
     def snapshot_id(self) -> Optional[int]:
         """Selected snapshot, preserved for empty plans; None if no snapshot was selected."""
         ...
+    def partition_values(self) -> Optional[pyarrow.RecordBatch]:
+        """Typed partition columns in split order, or None for an empty or unpartitioned plan."""
+        ...
+
     def splits(self) -> List[Split]:
         """Return a fresh list. Editing it leaves the plan unchanged."""
         ...
@@ -489,6 +505,7 @@ class MergeBatchExecution(Generic[_ActionResult]):
     def for_matched(
         input_schema: Optional[pyarrow.Schema], output_schema: pyarrow.Schema,
         when_matched: Sequence[WhenMatched], on_pairs: Sequence[Tuple[str, str]] = (),
+        callable_input_columns: Sequence[str] = (),
     ) -> "MergeBatchExecution[Tuple[pyarrow.Table, pyarrow.Int64Array]]":
         """Return updates and deleted row IDs together for a complete group of joined rows.
 
@@ -499,6 +516,7 @@ class MergeBatchExecution(Generic[_ActionResult]):
     def for_updates(
         input_schema: Optional[pyarrow.Schema], output_schema: pyarrow.Schema,
         when_matched: Sequence[WhenMatched], on_pairs: Sequence[Tuple[str, str]] = (),
+        callable_input_columns: Sequence[str] = (),
     ) -> "MergeBatchExecution[pyarrow.Table]": ...
     @staticmethod
     def for_deletes(

@@ -171,6 +171,21 @@ def test_merge_execution_resolves_aliased_row_id_once():
         assert deleted.to_pylist() == [{"rid": 7}]
 
 
+@pytest.mark.parametrize("name", ["t.rid", "t._ROW_ID", "_ROW_ID"])
+def test_merge_execution_rejects_duplicate_action_ids(name):
+    from pypaimon_rust import MergeBatchExecution, WhenMatched
+
+    field = pa.field(name, pa.int64())
+    row_id = pa.field(name.removeprefix("t."), pa.int64())
+    clauses = [WhenMatched.delete()]
+    with pytest.raises(ValueError, match="ambiguous"):
+        MergeBatchExecution.for_deletes(pa.schema([field, field]), clauses, output_schema=pa.schema([row_id]))
+    with pytest.raises(ValueError, match="ambiguous"):
+        MergeBatchExecution.for_updates(pa.schema([field]), pa.schema([row_id, row_id]), clauses)
+    with pytest.raises(ValueError, match="_ROW_ID"):
+        MergeBatchExecution.for_updates(pa.schema([field]), pa.schema([("v", pa.int32())]), clauses)
+
+
 def test_merge_plan_validates_references_at_planning_time():
     from pypaimon_rust import MergeAssignment as A, MergePlan, WhenMatched
 
@@ -932,6 +947,27 @@ def test_chunk_shuffle_reads_split_local_ranges_across_files():
 
         assert sorted(len(chunk) for chunk in chunks) == [1, 3]
         assert sorted(value for chunk in chunks for value in chunk) == [1, 2, 3, 4]
+
+
+def test_lookup_needs_projectable_global_ids(tmp_path):
+    table = _make_append_position_table(str(tmp_path), row_tracking=True)
+    split = table.new_read_builder().new_scan().plan().splits()[0]
+    assert RowIdReadIndex.for_lookup([split]).position_count() == 3
+    assert RowIdReadIndex.for_lookup([]).position_count() == 0
+    restore, (raw,) = split.__reduce__()
+    payload = json.loads(raw)
+    untracked = json.loads(raw)
+    del untracked["data_files"][0]["_FIRST_ROW_ID"]
+    mixed = [split, restore(json.dumps(untracked).encode())]
+    assert RowIdReadIndex.for_lookup(mixed) is None
+    payload["query_auth_required"] = True
+    for grant in ({}, {"filter": ["id > 0"]}, {"columnMasking": {"value": "NULL"}},
+                  {"columnMasking": {"_ROW_ID": "NULL"}}):
+        payload["query_auth_response"] = grant
+        protected = restore(json.dumps(payload).encode())
+        assert protected.auth_result() is not None
+        assert RowIdReadIndex.for_lookup([protected]) is None
+        assert RowIdReadIndex.for_lookup(Plan(split.snapshot_id(), [split, protected])) is None
 
 
 def test_index_captured_row_id_selections():
@@ -2894,6 +2930,10 @@ def test_append_row_position_slices_and_shards_are_native_readable(row_tracking)
     with tempfile.TemporaryDirectory() as warehouse:
         table = _make_append_position_table(warehouse, row_tracking)
         builder = table.new_read_builder().with_projection(["id"])
+        if not row_tracking:
+            assert RowIdReadIndex.for_lookup(builder.new_scan().plan()) is None
+            sliced = builder.new_scan().with_row_position_slice(2, 7).plan()
+            assert RowIdReadIndex.for_lookup(sliced) is None
 
         for start, end, expected in (
             (0, 1, [0]),

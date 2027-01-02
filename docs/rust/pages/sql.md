@@ -28,10 +28,12 @@ under the License.
 
 ## Setup
 
+These examples target the [2.2 release series](releases.md#upcoming). Use matching versions of both Paimon crates.
+
 ```toml
 [dependencies]
-paimon = "0.6.0"
-paimon-datafusion = "0.6.0"
+paimon = "~2.2.0"
+paimon-datafusion = "~2.2.0"
 datafusion = "55.2.0"
 tokio = { version = "1", features = ["full"] }
 ```
@@ -3906,8 +3908,8 @@ Full-text search is built into both `paimon` and `paimon-datafusion`; no Cargo f
 
 ```toml
 [dependencies]
-paimon = "0.6.0"
-paimon-datafusion = "0.6.0"
+paimon = "~2.2.0"
+paimon-datafusion = "~2.2.0"
 ```
 
 ### Registration

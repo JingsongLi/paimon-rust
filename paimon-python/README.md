@@ -74,16 +74,19 @@ make test-bindings
 make test-rust
 ```
 
-The `local` group in [pyproject.toml](pyproject.toml) reuses the SDK's SQL
+The `local` group in [pyproject.toml](https://github.com/apache/paimon-rust/blob/main/paimon-python/pyproject.toml) reuses the SDK's SQL
 and video extras. The full Linux integration suite also needs optional
 dependencies such as Ray and Lumina. On Linux x86_64, add them with
 `uv pip install -e . --group dev`. Use `--group torch` for the PyTorch tests.
 
 ### Test the distribution
 
-The binding-only development project is private. To test the combined package,
-start at the repository root with a separate clean Python 3.11+ environment
-and a fresh output directory.
+The binding-only development project is private. The following commands
+build a development version. For a tagged candidate, follow the
+[release verification guide](https://github.com/apache/paimon-rust/blob/main/docs/rust/pages/release/verifying-a-release-candidate.md).
+
+To test the combined package, start at the repository root with a separate
+clean Python 3.11+ environment and a fresh output directory.
 
 ```sh
 python -m pip install tomli-w
@@ -100,8 +103,8 @@ workflow's Java build there, followed by
 
 ## Documentation
 
-Edit the [PyPaimon guides](../docs/pypaimon/pages) alongside SDK changes.
-See [the preview instructions](../docs/README.md#preview-and-build) to build the shared site locally.
+Edit the [PyPaimon guides](https://github.com/apache/paimon-rust/tree/main/docs/pypaimon/pages) alongside SDK changes.
+See [the preview instructions](https://github.com/apache/paimon-rust/blob/main/docs/README.md#preview-and-build) to build the shared site locally.
 
 - [PyPaimon overview](https://paimon.apache.org/docs/master/pypaimon/)
 - [Installation](https://paimon.apache.org/docs/master/pypaimon/installation/) and [quick start](https://paimon.apache.org/docs/master/pypaimon/quick-start/)

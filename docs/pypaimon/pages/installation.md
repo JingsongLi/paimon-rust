@@ -28,9 +28,22 @@ Use Python 3.10 or newer for the examples in these guides. From 2.2 onwards,
 the `pypaimon` wheel includes the Rust extension, which is the default backend.
 Python 3.6–3.9 use a pure Python wheel under the same package name.
 
-When upgrading an existing environment, uninstall `pypaimon-rust` before
-installing `pypaimon>=2.2`. Both distributions would otherwise own the same
-`pypaimon_rust` files. Existing imports continue to work on Python 3.10+.
+## Upgrade from an earlier release
+
+If you installed `pypaimon-rust`, remove it from your requirements and
+uninstall it **before** upgrading PyPaimon. The two distributions share
+files. Keep existing `import pypaimon_rust` statements on Python 3.10+.
+
+```shell
+python -m pip uninstall pypaimon-rust
+python -m pip install --upgrade "pypaimon>=2.2"
+```
+
+If you uninstalled the old distribution after upgrading, reinstall
+`pypaimon` with `--force-reinstall` to restore the extension.
+For `pypaimon[datafusion]` or `pypaimon[sql]`, update DataFusion 54
+pins to 55.x on Python 3.10+. The base package already includes
+`SQLContext` and the SQL CLI on these interpreters.
 
 ## Install the package
 
@@ -39,7 +52,8 @@ On macOS or Linux, create a virtual environment and install PyPaimon.
 ```shell
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install pypaimon
+python -m pip install "pypaimon>=2.2"
+python -m pip check
 ```
 
 On Windows, activate the environment with `.venv\Scripts\activate` instead.
@@ -55,6 +69,7 @@ brackets so shells such as zsh do not interpret them as filename patterns.
 
 | Workload | Install |
 | --- | --- |
+| Python DataFusion 55.x `SessionContext` | `python -m pip install 'pypaimon[datafusion]'` |
 | Distributed Ray processing | `python -m pip install 'pypaimon[ray]'` |
 | Daft DataFrames | `python -m pip install 'pypaimon[daft]'` |
 | PyTorch datasets | `python -m pip install 'pypaimon[torch]'` |
@@ -78,6 +93,8 @@ and [PyJindoSDK](./pyjindosdk-support).
 The [PyPaimon SDK](https://github.com/apache/paimon-rust/tree/main/paimon-python)
 and its Rust extension live in the same repository. To build a local package,
 use Python 3.11 or newer with Rust and the native build dependencies installed.
+An untagged build uses the SDK development version. To check an RC or final
+release, use the [release verification instructions](../rust/release/verifying-a-release-candidate.md).
 
 ```shell
 git clone https://github.com/apache/paimon-rust.git
@@ -87,7 +104,9 @@ python scripts/python_release_version.py --output target/pypaimon
 python -m pip install ./target/pypaimon/bindings/python
 ```
 
-Use a new output directory for each build. See the
+Use a new output directory for each build. For development, run
+`make -C paimon-python install` and `make -C paimon-python test`
+from the repository root with uv and Make available. See the
 [contributor instructions](https://github.com/apache/paimon-rust/blob/main/paimon-python/README.md)
 for editable installs and Java interoperability tests.
 

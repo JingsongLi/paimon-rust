@@ -33,13 +33,18 @@ The Python integration is a binding built on top of Apache Paimon Rust, allowing
 
 ## Installation
 
+Install the [PyPaimon distribution](../pypaimon/installation.md). If you
+installed `pypaimon-rust`, uninstall it **before** upgrading. The 2.2
+wheel for Python 3.10+ includes the extension and declares PyArrow as
+a dependency.
+
 ```bash
-pip install "pypaimon>=2.2"
+python -m pip install "pypaimon>=2.2"
 ```
 
-The PyPaimon wheel includes the native library and declares PyArrow as a dependency.
-If you previously installed `pypaimon-rust`, uninstall it before upgrading
-to avoid two distributions owning the same files.
+The built-in `SQLContext` works with the base package. For the Python
+DataFusion `SessionContext`, use `pypaimon[datafusion]` to install the
+compatible DataFusion 55.x release.
 
 Import native APIs such as `PaimonCatalog`, `Table`, and `Split` from
 `pypaimon_rust`. Use `pypaimon_rust.datafusion` for `SQLContext`, `SQLOptions`,

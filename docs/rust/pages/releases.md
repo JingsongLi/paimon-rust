@@ -26,13 +26,33 @@ under the License.
 
 ## Release Policy
 
-Apache Paimon Rust follows [Semantic Versioning](https://semver.org/). All releases are published to [crates.io](https://crates.io/crates/paimon).
+The planned 2.2 release aligns the Rust crates and PyPaimon with Apache
+Paimon's version. The Paimon Rust source vote includes the Python SDK
+and native extension. See [Creating a Release](release/creating-a-release.md)
+and [Verifying a Release Candidate](release/verifying-a-release-candidate.md).
 
 ## Upcoming
 
-### 0.6.0 (In Development)
+### 2.2.0 (planned)
 
-See [GitHub Issues](https://github.com/apache/paimon-rust/issues) for the current roadmap.
+- **PyPaimon** ships as [one distribution](https://pypi.org/project/pypaimon/).
+  Python 3.10+ wheels include the native module. Python 3.6–3.9 keep the
+  pure Python wheel. Follow the [upgrade steps](../pypaimon/installation.md)
+  if you installed `pypaimon-rust` separately or pinned DataFusion 54.
+- **Rust** API compatibility is proposed within 2.2.x. A later minor
+  series such as 2.3 may introduce breaking changes. To select only 2.2.x patches, use
+  `paimon = "~2.2.0"` and, if needed, `paimon-datafusion = "~2.2.0"`.
+  [Cargo's default requirement](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#tilde-requirements)
+  `"2.2.0"` also allows later 2.x releases, including 2.3. Review API
+  changes before moving to another minor series.
+- **Go** consumers must use the [v2 module path](https://go.dev/ref/mod#major-version-suffixes)
+  for a 2.x release. The proposal keeps Go APIs compatible throughout 2.x.
+  See the [Go release checklist](https://github.com/apache/paimon-rust/blob/main/bindings/go/RELEASE.md) for the migration and tag names.
+
+### 0.6.0 release candidates
+
+The 0.6 series has its own [release branch](https://github.com/apache/paimon-rust/tree/release-0.6).
+Use its tooling when verifying a 0.6 candidate.
 
 ## Past Releases
 

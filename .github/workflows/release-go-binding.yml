@@ -102,6 +102,16 @@ jobs:
             exit 1
           fi
 
+          major="${tag_version%%.*}"
+          module=github.com/apache/paimon-rust/bindings/go
+          if (( major >= 2 )); then
+            module="$module/v$major"
+          fi
+          if ! grep -Fxq "module $module" bindings/go/go.mod; then
+            echo "$version requires module $module in bindings/go/go.mod" >&2
+            exit 1
+          fi
+
           tag="bindings/go/$version"
           tag_ref="refs/tags/$tag"
           tag_object=''

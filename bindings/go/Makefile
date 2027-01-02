@@ -52,6 +52,7 @@ build:
 # The tests extract the committed golden warehouse into temporary directories.
 # CGO is needed by arrow-go's cdata package (imported by the main paimon package).
 test: build
+	cd $(GO_DIR) && go test ./...
 	cd $(GO_DIR)/tests && go test -v ./...
 
 clean:

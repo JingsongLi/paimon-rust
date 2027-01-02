@@ -25,7 +25,7 @@ import (
 	"strings"
 	"testing"
 
-	paimon "github.com/apache/paimon-rust/bindings/go"
+	paimon "github.com/apache/paimon-rust/bindings/go/v2"
 )
 
 func requireResourceExhausted(t *testing.T, err error) {

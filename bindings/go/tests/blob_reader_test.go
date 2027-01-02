@@ -33,7 +33,7 @@ import (
 	"time"
 
 	"github.com/apache/arrow-go/v18/arrow/array"
-	paimon "github.com/apache/paimon-rust/bindings/go"
+	paimon "github.com/apache/paimon-rust/bindings/go/v2"
 )
 
 func blobDescriptorV2(uri string, offset, length int64) []byte {

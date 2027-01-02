@@ -25,7 +25,7 @@ import (
 	"slices"
 	"testing"
 
-	paimon "github.com/apache/paimon-rust/bindings/go"
+	paimon "github.com/apache/paimon-rust/bindings/go/v2"
 )
 
 func TestCatalogDropTable(t *testing.T) {

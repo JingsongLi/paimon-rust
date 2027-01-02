@@ -31,7 +31,7 @@ after the call returns.
 
 ## Prerequisites
 
-- Go 1.22.4 or later
+- Go 1.25 or later for the current source tree
 - CGO enabled with a C toolchain
 - Supported platforms: Linux (amd64, arm64), macOS (amd64, arm64)
 
@@ -42,8 +42,16 @@ and `libffi.so.8`. Older environments may fail to load the module.
 
 ## Installation
 
+The 2.2 examples target the v2 module. When upgrading from v0, append
+`/v2` to the module path in `go.mod` and all imports, including
+`github.com/apache/paimon-rust/bindings/go/v2/predicate`. The public Go
+API stays compatible across 2.x. Published v0 versions keep their
+original import path. Before 2.2.0 is available, follow the
+[candidate checks](release/verifying-a-release-candidate.md).
+
 ```bash
-go get github.com/apache/paimon-rust/bindings/go
+go get github.com/apache/paimon-rust/bindings/go/v2@v2.2.0
+go mod tidy
 ```
 
 The native library is embedded and loaded automatically. Build with
@@ -62,7 +70,7 @@ import (
     "log"
     "os"
 
-    paimon "github.com/apache/paimon-rust/bindings/go"
+    paimon "github.com/apache/paimon-rust/bindings/go/v2"
     _ "github.com/go-sql-driver/mysql"
 )
 
@@ -269,7 +277,7 @@ budget; use `OpenBlob` for large values. Results retain descriptor input order.
 Use `NewCatalog` with a map of options to create a catalog. The catalog type is determined by the `metastore` option (default: `filesystem`).
 
 ```go
-import paimon "github.com/apache/paimon-rust/bindings/go"
+import paimon "github.com/apache/paimon-rust/bindings/go/v2"
 
 // Local filesystem
 catalog, err := paimon.NewCatalog(map[string]string{
@@ -544,7 +552,7 @@ import (
     "io"
 
     "github.com/apache/arrow-go/v18/arrow/array"
-    paimon "github.com/apache/paimon-rust/bindings/go"
+    paimon "github.com/apache/paimon-rust/bindings/go/v2"
 )
 
 // Get a table from the catalog
@@ -740,8 +748,8 @@ Combine predicates with `And`, `Or`, and `Not`. The `predicate` sub-package prov
 
 ```go
 import (
-    paimon "github.com/apache/paimon-rust/bindings/go"
-    "github.com/apache/paimon-rust/bindings/go/predicate"
+    paimon "github.com/apache/paimon-rust/bindings/go/v2"
+    "github.com/apache/paimon-rust/bindings/go/v2/predicate"
 )
 
 pb := table.PredicateBuilder()
@@ -854,7 +862,7 @@ import (
     "log"
 
     "github.com/apache/arrow-go/v18/arrow/array"
-    paimon "github.com/apache/paimon-rust/bindings/go"
+    paimon "github.com/apache/paimon-rust/bindings/go/v2"
 )
 
 func main() {

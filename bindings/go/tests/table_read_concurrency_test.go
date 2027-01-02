@@ -27,7 +27,7 @@ import (
 	"testing"
 
 	"github.com/apache/arrow-go/v18/arrow"
-	paimon "github.com/apache/paimon-rust/bindings/go"
+	paimon "github.com/apache/paimon-rust/bindings/go/v2"
 )
 
 type nextResult struct {

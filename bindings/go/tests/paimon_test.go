@@ -32,7 +32,7 @@ import (
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/apache/arrow-go/v18/arrow/array"
 	"github.com/apache/arrow-go/v18/arrow/memory"
-	paimon "github.com/apache/paimon-rust/bindings/go"
+	paimon "github.com/apache/paimon-rust/bindings/go/v2"
 )
 
 type row struct {

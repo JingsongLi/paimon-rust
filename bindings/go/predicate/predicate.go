@@ -23,7 +23,7 @@ package predicate
 import (
 	"fmt"
 
-	paimon "github.com/apache/paimon-rust/bindings/go"
+	paimon "github.com/apache/paimon-rust/bindings/go/v2"
 )
 
 // Predicate is an alias for paimon.Predicate.

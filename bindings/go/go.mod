@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-module github.com/apache/paimon-rust/bindings/go
+module github.com/apache/paimon-rust/bindings/go/v2
 
 go 1.25
 

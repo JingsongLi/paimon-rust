@@ -21,7 +21,7 @@ go 1.25
 
 require (
 	github.com/apache/arrow-go/v18 v18.0.0
-	github.com/apache/paimon-rust/bindings/go v0.0.0
+	github.com/apache/paimon-rust/bindings/go/v2 v2.0.0
 )
 
 require (
@@ -41,4 +41,4 @@ require (
 	golang.org/x/xerrors v0.0.0-20231012003039-104605ab7028 // indirect
 )
 
-replace github.com/apache/paimon-rust/bindings/go => ../
+replace github.com/apache/paimon-rust/bindings/go/v2 => ../

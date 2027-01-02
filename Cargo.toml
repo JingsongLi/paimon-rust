@@ -57,3 +57,8 @@ parquet = "59.3.3"
 constant_time_eq = ">=0.4.0, <0.5.0"
 tokio = "1.39.2"
 tokio-util = "0.7"
+
+# Keep the native PyPaimon wheels within the default PyPI upload limit.
+[profile.wheel]
+inherits = "release"
+opt-level = "s"

@@ -62,6 +62,12 @@ Windows on x86-64. Each native wheel contains both `pypaimon` and
 `pypaimon_rust`. The private `pypaimon-bindings-dev` project stays local.
 The former `pypaimon-rust` distribution receives no new releases in this series.
 
+The publisher builds native wheels with `maturin build --profile wheel
+--strip --compression-level 9 --locked`. This Cargo profile optimizes
+the native library for size and leaves other release builds unchanged.
+Check each archive against the [file size limit](https://docs.pypi.org/project-management/storage-limits/)
+on both indexes before uploading. The limit applies to each file separately.
+
 ## Decide to Release
 
 Deciding to release and selecting a Release Manager is the first step. This is a consensus-based decision of the community.

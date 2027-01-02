@@ -150,7 +150,7 @@ jobs:
           working-directory: target/pypaimon/bindings/python
           target: ${{ matrix.target }}
           command: build
-          args: --release --locked -o dist
+          args: --profile wheel --strip --compression-level 9 --locked -o dist
           manylinux: ${{ matrix.manylinux || 'auto' }}
           before-script-linux: |
             export LIBCLANG_PATH="${{ github.workspace }}/target/libclang/clang/native"

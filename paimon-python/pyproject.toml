@@ -160,7 +160,8 @@ hll-sketch = [
     "datasketches>=5,<6; python_version >= '3.9'",
 ]
 datafusion = [
-    "datafusion>=54,<55; python_version >= '3.10'",
+    # Keep the catalog provider FFI on the same major as the Rust workspace.
+    "datafusion>=55,<56; python_version >= '3.10'",
 ]
 sql = [
     "pypaimon[datafusion]; python_version >= '3.10'",
@@ -183,6 +184,15 @@ test = [
 lint = [
     "flake8>=4,<5; python_version < '3.8'",
     "flake8>=7,<8; python_version >= '3.8'",
+]
+# Local SDK and binding tests use the same Arrow, DataFusion and video
+# dependencies as the published SDK, without platform-specific integrations.
+local = [
+    {include-group = "test"},
+    {include-group = "lint"},
+    "pypaimon[sql,video]",
+    "maturin>=1.9.4,<2",
+    "setuptools",
 ]
 # Shared integration dependencies; Native CI also installs the SQL extra via dev.
 python-tests = [

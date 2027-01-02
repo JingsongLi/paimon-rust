@@ -40,21 +40,50 @@ distributions own the same native module. If you removed it after upgrading,
 reinstall PyPaimon with `--force-reinstall`. Remove `pypaimon-rust` from
 your requirements and keep existing `import pypaimon_rust` statements.
 
+On Python 3.10+, the optional `pypaimon[datafusion]` and `pypaimon[sql]`
+extras install DataFusion 55.x to match the Rust catalog provider. Update
+any DataFusion 54 pins when using these extras. The built-in `SQLContext`
+is available in the base wheel.
+
 ## Development
 
-Use a clean virtual environment with Python 3.11+ and a Rust toolchain. From
-the root of [apache/paimon-rust](https://github.com/apache/paimon-rust), install
-the local native binding and editable SDK for development.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/), Make
+and the Rust toolchain. From the root of [apache/paimon-rust](https://github.com/apache/paimon-rust),
+run the following commands.
 
 ```sh
-python -m pip install --upgrade pip maturin
-maturin develop --locked -m bindings/python/Cargo.toml
-python -m pip install -e ./paimon-python --group ./paimon-python/pyproject.toml:dev
-python -m pytest paimon-python/pypaimon/tests/build_info_test.py
+cd paimon-python
+make install
+make test
+make test-rust
 ```
 
+`make install` creates `.venv` with Python 3.11 by default and installs the
+editable SDK and local Rust extension together. To choose another supported
+interpreter, run `make install PYTHON=3.10` when creating the environment.
+Run `make build` after changing Rust code. Python edits take effect immediately.
+
+`make test` runs read/write and MERGE INTO tests with both SDK backends,
+then runs the binding integration suite. To run one suite or select SDK tests,
+use the targets below from `paimon-python`.
+
+```sh
+make test-python
+make test-native SDK_TESTS=pypaimon/tests/table_merge_into_test.py
+make test-bindings
+make test-rust
+```
+
+The `local` group in [pyproject.toml](pyproject.toml) reuses the SDK's SQL
+and video extras. The full Linux integration suite also needs optional
+dependencies such as Ray and Lumina. On Linux x86_64, add them with
+`uv pip install -e . --group dev`. Use `--group torch` for the PyTorch tests.
+
+### Test the distribution
+
 The binding-only development project is private. To test the combined package,
-use another clean environment and a fresh output directory.
+start at the repository root with a separate clean Python 3.11+ environment
+and a fresh output directory.
 
 ```sh
 python -m pip install tomli-w

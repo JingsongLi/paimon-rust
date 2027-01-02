@@ -90,7 +90,7 @@ def project_config(root: Path, version: str, *, legacy: bool) -> dict:
         if not re.search(r"Python :: 3\.[6-9]$", value)
     ] + ["Programming Language :: Rust"]
     config["project"] = project
-    del config["dependency-groups"]
+    config.pop("dependency-groups", None)
     maturin = config["tool"]["maturin"]
     maturin["python-packages"] = ["pypaimon", "pypaimon_rust"]
     maturin["include"].append({

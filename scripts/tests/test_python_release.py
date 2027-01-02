@@ -48,6 +48,7 @@ class PyPaimonReleaseTest(unittest.TestCase):
         self.assertEqual("pypaimon.cli:main", native["scripts"]["paimon"])
         self.assertEqual(["pypaimon", "pypaimon_rust"], config["tool"]["maturin"]["python-packages"])
         self.assertNotIn("Private :: Do Not Upload", native["classifiers"])
+        self.assertNotIn("dependency-groups", config)
 
     def test_verifier_rejects_split_distribution_and_wrong_python_range(self):
         headers = (

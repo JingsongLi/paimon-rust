@@ -1033,36 +1033,22 @@ reuses the matching REST table response and merged catalog options, skipping
 config/get-table requests while preserving snapshot ownership and token refresh.
 Use `copy_with_resolved_schema` to apply branch or dynamic options.
 
-## Setup
+## Development
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/):
-
-```shell
-pip install uv
-```
-
-Set up the development environment:
+Use the [PyPaimon development environment](../../paimon-python/README.md#development)
+for both the SDK and the binding. From the repository root, run the following
+commands.
 
 ```shell
+cd paimon-python
 make install
+make test-bindings
+make test-rust
 ```
 
-## Build
-
-```shell
-make build
-```
-
-## Test
+Run `make build` after editing Rust code. The original Make targets in
+`bindings/python` forward to the shared environment.
 
 Python integration tests automatically extract the committed golden warehouse
 into a temporary directory. Set `PAIMON_TEST_WAREHOUSE` to use an existing
 warehouse instead. Spark and Docker are not required.
-
-```shell
-cd bindings/python
-```
-
-```shell
-make test
-```

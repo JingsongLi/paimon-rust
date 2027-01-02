@@ -66,7 +66,16 @@ from a page with `../../static/img/pypaimon/example.svg`.
 
 ## Publishing
 
-The main site imports both sections from this repository. Master tracks
-`main` and release builds use a pinned revision. The website still invokes
-`mkdocs build` to populate the old `/docs/rust/` paths. The template in
-[legacy](legacy) redirects those paths to the corresponding versioned guides.
+The Paimon site builds both sections with Yarn. Paimon `master` reads
+`paimon-rust/main`. A versioned build such as `release-2.2` reads the
+identically named Rust branch. Each build resolves that branch once, so
+the two sections come from the same commit.
+
+Before publishing, create the Rust release branch and check that the
+matching Paimon branch contains `docs/scripts/sync-rust-docs.js`.
+Run `yarn build` in the Paimon checkout's `docs/` directory without
+`PAIMON_RUST_DIR` to test the remote mapping. Verify the versioned
+`/docs/<version>/pypaimon/` and `/docs/<version>/rust/` pages, including
+their edit links. The website handles redirects from the old Rust URLs.
+See [Creating a Release](rust/pages/release/creating-a-release.md) and
+[Verifying a Release Candidate](rust/pages/release/verifying-a-release-candidate.md).

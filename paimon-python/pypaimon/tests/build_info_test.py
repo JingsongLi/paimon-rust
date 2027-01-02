@@ -80,7 +80,7 @@ class BuildInfoTest(unittest.TestCase):
                 project_root,
                 source,
                 ignore=shutil.ignore_patterns(
-                    ".pytest_cache", "*.egg-info", "__pycache__", "build", "dist"),
+                    ".venv", ".pytest_cache", "*.egg-info", "__pycache__", "build", "dist"),
             )
             upstream_commit = self._init_git_repository(source, "upstream")
 

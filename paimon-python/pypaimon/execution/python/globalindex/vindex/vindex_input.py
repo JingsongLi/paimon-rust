@@ -173,7 +173,8 @@ def _filter_bytes(include_row_ids):
 
 def _range_vector_index_file(io_metas):
     if any(_is_centroid_index(meta.metadata) for meta in io_metas):
-        raise NotImplementedError("Centroid-sharded vector indexes require table-level search with pypaimon-rust.")
+        raise NotImplementedError(
+            "Centroid-sharded vector indexes require table-level search with the PyPaimon Rust extension.")
     if len(io_metas) != 1:
         raise ValueError("Expected exactly one index file per shard, got %d" % len(io_metas))
     return io_metas[0]

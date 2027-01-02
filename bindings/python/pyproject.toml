@@ -42,12 +42,6 @@ classifiers = [
     "Programming Language :: Rust",
 ]
 
-[project.optional-dependencies]
-video = [
-    "av>=17.0,<18.0",
-    "pillow>=12.0,<13.0",
-]
-
 [tool.maturin]
 features = ["vortex", "jdbc"]
 module-name = "pypaimon_rust.pypaimon_rust"
@@ -60,14 +54,4 @@ include = [
 ]
 exclude = [
     { path = "licenses/**", format = "sdist" },
-]
-
-[dependency-groups]
-dev = [
-    "maturin>=1.9.4,<2.0",
-    "pytest>=8.0",
-    "pyarrow>=17.0,<24.0",
-    "datafusion==55.0.0",
-    "av>=17.0,<18.0",
-    "pillow>=12.0,<13.0",
 ]

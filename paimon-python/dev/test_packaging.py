@@ -487,7 +487,7 @@ class PackagingTest(unittest.TestCase):
         project = self.config["project"]
         self.assertEqual(set(project["optional-dependencies"]),
                          set(metadata.get_all("Provides-Extra")))
-        for python_version in ("3.6", "3.7", "3.8", "3.11", "3.13"):
+        for python_version in ("3.6", "3.7", "3.8", "3.9", "3.10", "3.11", "3.13"):
             for system in ("Linux", "Windows"):
                 for extra in [""] + list(project["optional-dependencies"]):
                     with self.subTest(python=python_version, system=system, extra=extra):
@@ -525,16 +525,28 @@ class PackagingTest(unittest.TestCase):
         self.assertNotIn("pypaimon-rust", names)
         self.assertNotIn("pypaimon-bindings-dev", names)
 
-    def test_dev_group_reuses_product_extras(self):
+    def test_development_groups_reuse_product_extras(self):
         resolve = runpy.run_path(str(self.source / "dev/install.py"))["resolve_group"]
-        requirements = [Requirement(value) for value in resolve(
-            self.config["dependency-groups"], "dev")]
-        extras = set().union(*(requirement.extras for requirement in requirements
-                               if requirement.name == "pypaimon"))
-        self.assertTrue({"ray", "sql", "vindex", "full-text"}.issubset(extras))
-        # Product constraints belong to extras, not a second developer copy.
-        names = {requirement.name for requirement in requirements}
-        self.assertFalse(names.intersection({"datafusion", "paimon-vindex", "requests", "h5py"}))
+        for group, expected in (("dev", {"ray", "sql", "vindex", "full-text"}),
+                                ("local", {"sql", "video"})):
+            with self.subTest(group=group):
+                requirements = [Requirement(value) for value in resolve(
+                    self.config["dependency-groups"], group)]
+                extras = set().union(*(requirement.extras for requirement in requirements
+                                       if requirement.name == "pypaimon"))
+                self.assertTrue(expected.issubset(extras))
+                names = {canonicalize_name(req.name) for req in requirements}
+                self.assertFalse(names.intersection({
+                    "datafusion", "paimon-vindex", "requests", "h5py", "pyarrow", "av", "pillow"}))
+
+    def test_datafusion_extra_requires_python_310(self):
+        _, metadata, _ = wheel_contents(self.wheel)
+        requirement, = (req for req in map(Requirement, metadata.get_all("Requires-Dist"))
+                        if canonicalize_name(req.name) == "datafusion")
+        self.assertFalse(requirement.marker.evaluate({"extra": "datafusion", "python_version": "3.9"}))
+        self.assertTrue(requirement.marker.evaluate({"extra": "datafusion", "python_version": "3.10"}))
+        self.assertIn("55.0.0", requirement.specifier)
+        self.assertNotIn("54.0.0", requirement.specifier)
 
     def test_sdist_rebuild_preserves_provenance_in_another_git_repo(self):
         outer = self.root / "downstream"

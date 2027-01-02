@@ -28,7 +28,16 @@ This document describes how to verify a release candidate (RC) of **Apache Paimo
 
 ## Validating Distributions
 
-The release vote email includes links to:
+Use the version and RC number from the vote email. For example, for RC2 of 2.2.0, set the following in your shell.
+
+```bash
+RELEASE_VERSION=2.2.0
+RC_NUM=2
+RC_TAG="v${RELEASE_VERSION}-rc${RC_NUM}"
+PY_VERSION="${RELEASE_VERSION}rc${RC_NUM}"
+```
+
+The release vote email includes links to the following files.
 
 - **Distribution archive:** source tarball (`paimon-rust-${RELEASE_VERSION}.tar.gz`) on [dist.apache.org dev](https://dist.apache.org/repos/dist/dev/paimon/)
 - **Signature file:** `paimon-rust-${RELEASE_VERSION}.tar.gz.asc`
@@ -97,22 +106,58 @@ Build the workspace:
 cargo build --locked --workspace --release
 ```
 
-For PyPaimon, inspect `paimon-python/` and `bindings/python/` in the source archive. For Go binding, see `bindings/go/`.
+### Build PyPaimon from the signed source
 
-To build PyPaimon from the signed source archive, use Python 3.11+ and run
-the following from the extracted repository root.
+Check for both `paimon-python/` and `bindings/python/` in the archive.
+Use Python 3.11+, Rust, a C/C++ toolchain, CMake and libclang.
+Run from the extracted source root. Use a fresh directory for each build.
 
 ```bash
-python -m pip install tomli-w 'maturin>=1.9.4,<2'
-python scripts/python_release_version.py --tag "v${RELEASE_VERSION}-rc${RC_NUM}" --output target/pypaimon
-maturin build --locked --release -m target/pypaimon/bindings/python/Cargo.toml --out wheels
+work=$(mktemp -d)
+python3 -m venv "$work/build-env"
+source "$work/build-env/bin/activate"
+python -m pip install build tomli-w==1.2.0 maturin==1.14.1
+python scripts/python_release_version.py --tag "$RC_TAG" --output "$work/native"
+python scripts/python_release_version.py --tag "$RC_TAG" --legacy --output "$work/legacy"
+python -m build --wheel --outdir "$work/local" "$work/legacy"
+maturin build --locked -m "$work/native/bindings/python/Cargo.toml" --out "$work/local"
+deactivate
 ```
 
-The signed archive contains the complete Cargo workspace. The smaller PyPI
-source distribution retains the same lockfile but only includes the crates
-needed by the binding. When rebuilding that distribution, use the default
-pip build so Cargo can prune unused entries. A local build outside Git
-reports `UNKNOWN` for the commit unless the distribution embeds its revision.
+Expect one `py3-none-any` wheel for Python 3.6–3.9 and one `cp310-abi3`
+wheel for your platform. This is a local build check. A checkout without
+Git metadata records `UNKNOWN` for the revision. The workflow builds optimized
+wheels from Git with target-specific legal files and the exact commit.
+Keep local builds separate from downloaded artifacts.
+
+The ASF archive contains the full workspace. The smaller Python sdist
+contains the binding's crate dependencies and retains the workspace lockfile.
+When rebuilding the sdist, let pip use its default build so Cargo can prune
+unused entries. Only the signed ASF source is submitted for the vote.
+
+### Verify the workflow artifacts
+
+From a clean checkout of the signed RC tag with Python 3.11+ and
+cargo-about 0.9.1, download the artifacts from the **Release PyPaimon**
+run for that tag. Set `RUN_ID` to the numeric Actions run ID. Check its
+commit against the vote before running the verifier.
+
+```bash
+git tag -v "$RC_TAG"
+git switch --detach "$RC_TAG"
+test "$(gh run view "$RUN_ID" --json headSha --jq .headSha)" = "$(git rev-parse HEAD)" || exit 1
+artifacts=$(mktemp -d)
+gh run download "$RUN_ID" --pattern 'wheels-*' --dir "$artifacts"
+cargo fetch --locked
+python3 scripts/release_licenses.py --generate-python-reports bindings/python/licenses
+python3 scripts/verify_python_wheels.py --tag "$RC_TAG" "$artifacts"/wheels-*
+```
+
+Expect seven files covering the sdist, the legacy wheel and every
+[native platform](creating-a-release.md#automated-publishing). Reserve
+`--allow-partial` for checking a single build job. With `--tag`, the verifier
+checks the version and the embedded commit in every file against the
+current checkout. Repeat the check on the published wheels.
 
 ## Verifying LICENSE and NOTICE
 
@@ -129,29 +174,97 @@ The project uses [cargo-deny](https://embarkstudios.github.io/cargo-deny/) for l
 
 For any user-facing feature included in a release, we aim to ensure it is functional, usable, and well-documented. Release managers may create testing issues that outline key scenarios to validate; these are open to all community members.
 
-**Per-component verification:**
+### Test the published Python wheels
 
-- **Rust crates:** You can depend on the RC via its git tag (e.g. in your `Cargo.toml`: `paimon = { git = "https://github.com/apache/paimon-rust", tag = "v${RELEASE_VERSION}-rc${RC_NUM}" }`) and build your own test project to verify. Alternatively, build from the source release; see [Getting Started](../getting-started.md) for usage examples.
-- **PyPaimon**. In a clean Python 3.10+ environment, download the exact wheel
-  from TestPyPI, install its dependencies from PyPI, and verify both imports
-  and the CLI. Check a representative table read and write.
+Run outside the source tree in a clean Python 3.10+ environment. Set
+`RC_COMMIT` to the full commit ID of the verified tag, obtained with
+`git rev-parse "${RC_TAG}^{commit}"` in the checkout. Use a new download
+directory for each interpreter. Fetch only the exact PyPaimon wheel from
+[TestPyPI](https://packaging.python.org/en/latest/guides/using-testpypi/).
+Resolve its dependencies from PyPI.
 
-    ```bash
-    python -m pip download --no-deps --only-binary=:all: -d wheels \
-        -i https://test.pypi.org/simple/ "pypaimon==${RELEASE_VERSION}rc${RC_NUM}"
-    python -m pip install wheels/pypaimon-*.whl
-    python -c 'import pypaimon, pypaimon_rust; from pypaimon.build_info import full_version; print(full_version())'
-    paimon --help
-    ```
+```bash
+wheel_dir=$(mktemp -d)
+python -m pip download --no-deps --only-binary=:all: -d "$wheel_dir" \
+  --index-url https://test.pypi.org/simple/ "pypaimon==${PY_VERSION}"
+python -m pip install --index-url https://pypi.org/simple/ "$wheel_dir"/pypaimon-*.whl
+python -m pip check
+python - "$PY_VERSION" "${RC_COMMIT:?set RC_COMMIT to the approved source commit}" <<'PY'
+import sys
+from pypaimon.build_info import full_version
 
-    Confirm the version and commit match the candidate. On Python 3.6–3.9,
-    check the pure Python wheel separately with `import pypaimon`.
+assert full_version() == "python-{}-{}".format(sys.argv[1], sys.argv[2])
+print(full_version())
+PY
+```
 
-- **Go binding:** The RC is published as a Go module tag `bindings/go/v${RELEASE_VERSION}-rc${RC_NUM}`; see [Go Binding](../go-binding.md) for usage. Add it to your Go project and write test cases to verify:
+On Python 3.10+, verify the CLI, native import and a table write and read.
 
-    ```bash
-    go get github.com/apache/paimon-rust/bindings/go@v${RELEASE_VERSION}-rc${RC_NUM}
-    ```
+```bash
+paimon --help
+python - <<'PY'
+import tempfile
+import pypaimon_rust
+from pypaimon import SQLContext
+
+with tempfile.TemporaryDirectory() as warehouse:
+    ctx = SQLContext()
+    ctx.register_catalog("paimon", {"warehouse": warehouse})
+    ctx.sql("CREATE TABLE paimon.default.probe (id INT)")
+    ctx.sql("INSERT INTO paimon.default.probe VALUES (42)")
+    assert ctx.sql("SELECT id FROM paimon.default.probe")[0].column(0).to_pylist() == [42]
+PY
+```
+
+In a separate Python 3.6–3.9 environment, repeat the download, install
+and version checks. Verify the pure Python path with the following command.
+
+```bash
+python -c 'import importlib.util; from pypaimon import *; assert CatalogFactory and Schema; assert importlib.util.find_spec("pypaimon_rust") is None'
+```
+
+After approval, repeat these checks with `PY_VERSION="$RELEASE_VERSION"`
+and the PyPI index for both steps. Keep the same `RC_COMMIT`.
+
+### Test the Rust and Go packages
+
+For Rust, create a fresh consumer project using both crates at the same
+RC tag. Compare the resolved Git revision in `Cargo.lock` with the vote.
+
+```bash
+cargo new --bin paimon-rc-check
+(
+  cd paimon-rc-check
+  cargo add --git https://github.com/apache/paimon-rust.git --tag "$RC_TAG" paimon
+  cargo add --git https://github.com/apache/paimon-rust.git --tag "$RC_TAG" paimon-datafusion
+  cargo check
+)
+```
+
+For Go v2, test the module from a fresh consumer project after the
+`bindings/go/v${RELEASE_VERSION}-rc${RC_NUM}` tag appears.
+
+```bash
+(
+  cd "$(mktemp -d)" || exit 1
+  go mod init example.com/paimon-rc-check
+  go get "github.com/apache/paimon-rust/bindings/go/v2@${RC_TAG}"
+  cat > main.go <<'GO'
+package main
+
+import paimon "github.com/apache/paimon-rust/bindings/go/v2"
+
+func main() {
+    ctx, err := paimon.NewResourceContext(1024)
+    if err != nil { panic(err) }
+    ctx.Close()
+}
+GO
+  go run .
+)
+```
+
+Use the same `/v2` suffix in imports. See [Go Binding](../go-binding.md).
 
 ## Voting
 

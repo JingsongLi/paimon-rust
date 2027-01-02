@@ -26,11 +26,13 @@ under the License.
 
 ## Installation
 
-Add `paimon` to your `Cargo.toml`:
+For the 2.2 series, use a [patch-only requirement](releases.md#upcoming)
+once the release is available on crates.io. For a release candidate,
+[use the candidate tag](release/verifying-a-release-candidate.md#test-the-rust-and-go-packages).
 
 ```toml
 [dependencies]
-paimon = "0.3.0"
+paimon = "~2.2.0"
 tokio = { version = "1", features = ["full"] }
 ```
 
@@ -38,7 +40,7 @@ By default, the `storage-fs` (local filesystem), `storage-memory` (in-memory) an
 
 ```toml
 [dependencies]
-paimon = { version = "0.3.0", features = ["storage-s3"] }
+paimon = { version = "~2.2.0", features = ["storage-s3"] }
 ```
 
 Available storage features:

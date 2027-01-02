@@ -29,7 +29,7 @@ pip install "pypaimon>=2.2"
 
 Import native types such as `PaimonCatalog` and `Table` from `pypaimon_rust`.
 The `pypaimon_rust.datafusion` module provides `SQLContext`, `SQLOptions` and UDFs.
-If you want to use the native Python DataFusion `SessionContext`, install `datafusion` as well.
+For the Python DataFusion `SessionContext`, install `pypaimon[datafusion]` to select DataFusion 55.x.
 
 ## PyPaimon Compatibility
 
@@ -247,7 +247,7 @@ ctx.sql("DROP TEMPORARY TABLE paimon.default.my_temp")
 ```
 
 Alternatively, if you want to use the native Python DataFusion `SessionContext`,
-install `datafusion` and register a `PaimonCatalog`:
+install `pypaimon[datafusion]` and register a `PaimonCatalog`.
 
 ```python
 from datafusion import SessionContext

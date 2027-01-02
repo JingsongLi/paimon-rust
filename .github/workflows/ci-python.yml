@@ -282,6 +282,9 @@ jobs:
               print("pypaimon", version("pypaimon"))
           else:
               assert importlib.util.find_spec('pypaimon_rust') is None
+              from pypaimon import *
+              assert "SQLContext" not in globals()
+              assert CatalogFactory and Schema
           PY
 
       - name: Run lint and Java/Python interoperability tests

@@ -28,10 +28,12 @@ under the License.
 
 ## Setup
 
+These examples target the [2.2 release series](releases.md#upcoming). Use matching versions of both Paimon crates.
+
 ```toml
 [dependencies]
-paimon = "0.6.0"
-paimon-datafusion = "0.6.0"
+paimon = "~2.2.0"
+paimon-datafusion = "~2.2.0"
 datafusion = "55.2.0"
 tokio = { version = "1", features = ["full"] }
 ```
@@ -2846,7 +2848,7 @@ numeric, string, date/time, hash, array/map and aggregate functions such as
 `pmod`, `factorial`, `soundex`, `last_day`, `unix_date`, `crc32`, `sha1`,
 `collect_set` and `try_sum`. EXTRACT and SQL SUBSTRING syntax use the Spark
 expression planner. See the upstream
-[Spark function package](https://github.com/apache/datafusion/tree/54.0.0/datafusion/spark)
+[Spark function package](https://github.com/apache/datafusion/tree/55.2.0/datafusion/spark)
 for the versioned function inventory and signatures.
 
 Spark functions take precedence over DataFusion defaults with the same name.
@@ -3906,8 +3908,8 @@ Full-text search is built into both `paimon` and `paimon-datafusion`; no Cargo f
 
 ```toml
 [dependencies]
-paimon = "0.6.0"
-paimon-datafusion = "0.6.0"
+paimon = "~2.2.0"
+paimon-datafusion = "~2.2.0"
 ```
 
 ### Registration

@@ -15,19 +15,11 @@
 # specific language governing permissions and limitations
 # under the License.
 
-build:
-	uv run --no-project maturin develop --locked
+# Keep the original binding commands for contributors and existing scripts.
+.PHONY: build install test test-rust
 
-install:
-	uv sync --group dev --no-install-project
-	$(MAKE) build
+build install test-rust:
+	$(MAKE) -C ../../paimon-python $@
 
 test:
-	uv run --no-sync pytest
-
-test-rust:
-	PYO3_PYTHON="$$(uv run --no-sync python -c 'import sys; print(sys.executable)')" \
-	PYTHONHOME="$$(uv run --no-sync python -c 'import sys; print(sys.base_prefix)')" \
-	PYTHONPATH="$$(uv run --no-sync python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')" \
-	LD_LIBRARY_PATH="$$(uv run --no-sync python -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))')$${LD_LIBRARY_PATH:+:$$LD_LIBRARY_PATH}" \
-	uv run --no-sync cargo test --locked -p pypaimon_rust --lib
+	$(MAKE) -C ../../paimon-python test-bindings

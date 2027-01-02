@@ -48,6 +48,7 @@ class PyPaimonReleaseTest(unittest.TestCase):
         self.assertEqual("pypaimon.cli:main", native["scripts"]["paimon"])
         self.assertEqual(["pypaimon", "pypaimon_rust"], config["tool"]["maturin"]["python-packages"])
         self.assertNotIn("Private :: Do Not Upload", native["classifiers"])
+        self.assertNotIn("dependency-groups", config)
 
     def test_verifier_rejects_split_distribution_and_wrong_python_range(self):
         headers = (
@@ -75,6 +76,9 @@ class PyPaimonReleaseTest(unittest.TestCase):
             provenance = b"python-2.2.0-" + b"a" * 40
             with patch("scripts.verify_python_wheels.ROOT", root):
                 verify_sdk(files, "python/", "2.2.0", provenance)
+                verify_sdk(files, "python/", "2.2.0", provenance + b"\n", "a" * 40)
+                with self.assertRaisesRegex(VerificationError, "release commit"):
+                    verify_sdk(files, "python/", "2.2.0", provenance, "b" * 40)
                 with self.assertRaisesRegex(VerificationError, "missing PyPaimon modules"):
                     verify_sdk([], "python/", "2.2.0", provenance)
                 with self.assertRaisesRegex(VerificationError, "provenance"):

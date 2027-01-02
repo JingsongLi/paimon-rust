@@ -185,7 +185,7 @@ class PythonGlobalIndexBuilder:
             raise ValueError("Python Ray index building supports only vector indexes.")
         if self._centroid_sharding or self._multi_vector:
             feature = 'Centroid-sharded vector indexes' if self._centroid_sharding else 'MultiVector indexes'
-            raise NotImplementedError('%s require native.enabled and pypaimon-rust.' % feature)
+            raise NotImplementedError('%s require native.enabled and the PyPaimon Rust extension.' % feature)
         read_builder = self._table.new_read_builder()
         if partition_filter is not None:
             read_builder = read_builder.with_partition_filter(partition_filter)

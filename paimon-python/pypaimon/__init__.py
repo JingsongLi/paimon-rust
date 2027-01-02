@@ -33,8 +33,10 @@ __all__ = [
     "Table",
     "Tag",
     "TagManager",
-    "SQLContext",
 ]
+
+if sys.version_info[:2] >= (3, 10):
+    __all__.append("SQLContext")
 
 _LAZY_EXPORTS = {
     "CatalogFactory": ("pypaimon.catalog.catalog_factory", "CatalogFactory"),

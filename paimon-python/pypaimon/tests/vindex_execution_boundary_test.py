@@ -31,7 +31,7 @@ from pypaimon.execution.python.globalindex.vindex.vindex_vector_global_index_rea
 
 def test_centroid_files_require_table_level_search():
     files = [GlobalIndexIOMeta("router", 100, b"PAIMCENT" + bytes(20))]
-    with pytest.raises(NotImplementedError, match="table-level search with pypaimon-rust"):
+    with pytest.raises(NotImplementedError, match="table-level search with the PyPaimon Rust extension"):
         PythonVindexVectorGlobalIndexReader(SimpleNamespace(), '/indexes', files)
 
 

@@ -48,7 +48,7 @@ ZSTD data files use 23.25% less physical storage than the SNAPPY source files.
 
 ## Status
 
-The project is under active development (0.4.0 in development).
+See [Releases](releases.md) for published versions, release candidates and the 2.2 upgrade notes.
 
 ## License
 

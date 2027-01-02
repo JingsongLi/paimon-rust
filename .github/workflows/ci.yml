@@ -299,14 +299,14 @@ jobs:
           version: "0.9.3"
           enable-cache: true
 
-      - name: Python Binding Integration Test
+      - name: PyPaimon SDK and binding tests
         if: matrix.suite == 'python'
-        working-directory: bindings/python
+        working-directory: paimon-python
         run: make install && make test
 
       - name: Python Binding Rust Unit Tests
         if: matrix.suite == 'python'
-        working-directory: bindings/python
+        working-directory: paimon-python
         run: make test-rust
 
       - name: Go Integration Test

@@ -356,7 +356,7 @@ class GlobalIndexBuildTest(
         table = self._create_table(pa_schema=schema, options={
             **self.table_options, 'fields.embedding.sharding': 'centroid',
         })
-        with self.assertRaisesRegex(NotImplementedError, "pypaimon-rust"):
+        with self.assertRaisesRegex(NotImplementedError, "the PyPaimon Rust extension"):
             GlobalIndexBuilder(table, 'embedding', 'ivf-pq').build()
         self.assertEqual([], GlobalIndexBuilder(table, 'embedding', 'ivf-pq', options={'sharding': 'range'}).build())
         with self.assertRaisesRegex(ValueError, "extra_fields requires a centroid-sharded vector index"):

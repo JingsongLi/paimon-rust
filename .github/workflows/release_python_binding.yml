@@ -19,7 +19,7 @@
 # Trigger: release tag push or manual dispatch.
 # Pre-release tags (containing '-') publish to TestPyPI; release tags publish to PyPI.
 #
-# Token auth: add secrets PYPAIMON_PYPI_API_TOKEN / TEST_PYPAIMON_PYPI_API_TOKEN for publishing.
+# Token auth: add secrets PYPI_API_TOKEN / TEST_PYPI_API_TOKEN for publishing.
 
 name: Release PyPaimon
 
@@ -285,11 +285,11 @@ jobs:
         with:
           repository-url: https://test.pypi.org/legacy/
           packages-dir: bindings/python/dist
-          password: ${{ secrets.TEST_PYPAIMON_PYPI_API_TOKEN }}
+          password: ${{ secrets.TEST_PYPI_API_TOKEN }}
 
       - name: Publish to PyPI
         if: ${{ !contains(env.RELEASE_TAG, '-') }}
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: bindings/python/dist
-          password: ${{ secrets.PYPAIMON_PYPI_API_TOKEN }}
+          password: ${{ secrets.PYPI_API_TOKEN }}

@@ -157,8 +157,8 @@ Before your first release, complete the following setup.
 Ensure the following repository secrets are configured:
 
 - `CARGO_REGISTRY_TOKEN` — for crates.io publishing
-- `PYPAIMON_PYPI_API_TOKEN` — for PyPI publishing
-- `TEST_PYPAIMON_PYPI_API_TOKEN` — for TestPyPI publishing
+- `PYPI_API_TOKEN` — for PyPI publishing
+- `TEST_PYPI_API_TOKEN` — for TestPyPI publishing
 
 Both Python tokens must allow uploads to **pypaimon** on their respective
 indexes from this repository. Before tagging, confirm with the Java release

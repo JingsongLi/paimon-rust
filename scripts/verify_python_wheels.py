@@ -26,6 +26,7 @@ import hashlib
 import io
 import re
 import stat
+import subprocess
 import sys
 import tarfile
 import tomllib
@@ -248,11 +249,16 @@ def expected_sdist_pyproject(version: str) -> dict:
     return config
 
 
-def verify_sdk(names: list[str], prefix: str, version: str, provenance: bytes) -> None:
+def verify_sdk(
+    names: list[str], prefix: str, version: str, provenance: bytes, commit: str | None = None
+) -> None:
     files = {path[len(prefix):] for path in names if path.startswith(prefix)}
     require(not any(path.startswith("pypaimon/tests/") for path in files), "tests in SDK")
     require(re.fullmatch(rb"python-" + re.escape(version.encode()) + rb"-[0-9a-f]{40}\n?", provenance),
             "wrong or missing PyPaimon build provenance")
+    if commit is not None:
+        require(provenance.rstrip(b"\n") == f"python-{version}-{commit}".encode(),
+                f"PyPaimon build provenance does not match release commit {commit}")
     sdk = ROOT / "paimon-python"
     required = {
         file.relative_to(sdk).as_posix()
@@ -332,7 +338,7 @@ def is_native_library(name: str) -> bool:
     return filename.endswith((".so", ".pyd", ".dylib", ".dll")) or ".so." in filename
 
 
-def verify_wheel(path: Path) -> tuple[str, str]:
+def verify_wheel(path: Path, commit: str | None = None) -> tuple[str, str]:
     legacy = path.name.endswith("-py3-none-any.whl")
     target = "legacy" if legacy else target_from_wheel_name(path)
     if not legacy:
@@ -389,7 +395,7 @@ def verify_wheel(path: Path) -> tuple[str, str]:
         )
         dist_info = PurePosixPath(metadata_member).parent
 
-        verify_sdk(names, "", version, archive.read("pypaimon/_full_version"))
+        verify_sdk(names, "", version, archive.read("pypaimon/_full_version"), commit)
         entry_points = archive.read(f"{dist_info}/entry_points.txt").replace(b" ", b"")
         require(b"paimon=pypaimon.cli:main" in entry_points, "missing paimon CLI")
         wheel_members = [name for name in names if name == f"{dist_info}/WHEEL"]
@@ -524,7 +530,7 @@ def verify_wheel(path: Path) -> tuple[str, str]:
     return target, version
 
 
-def verify_sdist(path: Path) -> str:
+def verify_sdist(path: Path, commit: str | None = None) -> str:
     try:
         archive = tarfile.open(path, mode="r:gz")
     except (OSError, tarfile.TarError) as error:
@@ -554,7 +560,7 @@ def verify_sdist(path: Path) -> str:
         metadata = parse_metadata(read_member(f"{root}/PKG-INFO"), f"{root}/PKG-INFO")
         version = str(metadata["Version"])
         verify_sdk(names, f"{root}/python/", version,
-                   read_member(f"{root}/python/pypaimon/_full_version"))
+                   read_member(f"{root}/python/pypaimon/_full_version"), commit)
         read_member(f"{root}/python/pypaimon_rust/__init__.py")
         require(root == f"pypaimon-{version}", f"invalid sdist root: {root}")
         require(
@@ -619,7 +625,7 @@ def collect_artifacts(inputs: list[str]) -> list[Path]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--tag", help="Require artifacts to match this Rust release tag")
+    parser.add_argument("--tag", help="Require the release version and the checked-out commit")
     parser.add_argument("artifacts", nargs="*", help="artifact files or directories")
     parser.add_argument(
         "--allow-partial",
@@ -630,18 +636,24 @@ def main() -> int:
 
     try:
         artifacts = collect_artifacts(args.artifacts)
+        commit = None
+        if args.tag:
+            require((ROOT / ".git").exists(), "verify a release from a Git checkout of the tag")
+            commit = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+            ).strip()
         targets = {}
         sdist_count = 0
         versions = set()
         for artifact in artifacts:
             if artifact.name.endswith(".whl"):
-                target, version = verify_wheel(artifact)
+                target, version = verify_wheel(artifact, commit)
                 require(target not in targets, f"duplicate wheel target: {target}")
                 targets[target] = artifact
                 versions.add(version)
                 print(f"verified {artifact.name} ({target})")
             else:
-                versions.add(verify_sdist(artifact))
+                versions.add(verify_sdist(artifact, commit))
                 sdist_count += 1
                 print(f"verified {artifact.name} (sdist)")
 
@@ -659,6 +671,7 @@ def main() -> int:
     except (
         KeyError,
         OSError,
+        subprocess.CalledProcessError,
         VerificationError,
         tarfile.TarError,
         ValueError,

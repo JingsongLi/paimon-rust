@@ -155,8 +155,9 @@ python3 scripts/verify_python_wheels.py --tag "$RC_TAG" "$artifacts"/wheels-*
 
 Expect seven files covering the sdist, the legacy wheel and every
 [native platform](creating-a-release.md#automated-publishing). Reserve
-`--allow-partial` for checking a single build job. Check the embedded
-commit separately when testing the published wheels.
+`--allow-partial` for checking a single build job. With `--tag`, the verifier
+checks the version and the embedded commit in every file against the
+current checkout. Repeat the check on the published wheels.
 
 ## Verifying LICENSE and NOTICE
 
@@ -219,7 +220,7 @@ In a separate Python 3.6–3.9 environment, repeat the download, install
 and version checks. Verify the pure Python path with the following command.
 
 ```bash
-python -c 'import importlib.util, pypaimon; assert importlib.util.find_spec("pypaimon_rust") is None'
+python -c 'import importlib.util; from pypaimon import *; assert CatalogFactory and Schema; assert importlib.util.find_spec("pypaimon_rust") is None'
 ```
 
 After approval, repeat these checks with `PY_VERSION="$RELEASE_VERSION"`
@@ -227,14 +228,40 @@ and the PyPI index for both steps. Keep the same `RC_COMMIT`.
 
 ### Test the Rust and Go packages
 
-For Rust, use the exact RC tag as a Git dependency or build from the source
-archive. See [Getting Started](../getting-started.md).
+For Rust, create a fresh consumer project using both crates at the same
+RC tag. Compare the resolved Git revision in `Cargo.lock` with the vote.
+
+```bash
+cargo new --bin paimon-rc-check
+(
+  cd paimon-rc-check
+  cargo add --git https://github.com/apache/paimon-rust.git --tag "$RC_TAG" paimon
+  cargo add --git https://github.com/apache/paimon-rust.git --tag "$RC_TAG" paimon-datafusion
+  cargo check
+)
+```
 
 For Go v2, test the module from a fresh consumer project after the
 `bindings/go/v${RELEASE_VERSION}-rc${RC_NUM}` tag appears.
 
 ```bash
-go get "github.com/apache/paimon-rust/bindings/go/v2@${RC_TAG}"
+(
+  cd "$(mktemp -d)" || exit 1
+  go mod init example.com/paimon-rc-check
+  go get "github.com/apache/paimon-rust/bindings/go/v2@${RC_TAG}"
+  cat > main.go <<'GO'
+package main
+
+import paimon "github.com/apache/paimon-rust/bindings/go/v2"
+
+func main() {
+    ctx, err := paimon.NewResourceContext(1024)
+    if err != nil { panic(err) }
+    ctx.Close()
+}
+GO
+  go run .
+)
 ```
 
 Use the same `/v2` suffix in imports. See [Go Binding](../go-binding.md).

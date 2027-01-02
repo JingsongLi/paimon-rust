@@ -2848,7 +2848,7 @@ numeric, string, date/time, hash, array/map and aggregate functions such as
 `pmod`, `factorial`, `soundex`, `last_day`, `unix_date`, `crc32`, `sha1`,
 `collect_set` and `try_sum`. EXTRACT and SQL SUBSTRING syntax use the Spark
 expression planner. See the upstream
-[Spark function package](https://github.com/apache/datafusion/tree/54.0.0/datafusion/spark)
+[Spark function package](https://github.com/apache/datafusion/tree/55.2.0/datafusion/spark)
 for the versioned function inventory and signatures.
 
 Spark functions take precedence over DataFusion defaults with the same name.

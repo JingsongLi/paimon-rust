@@ -19,18 +19,11 @@
 
 # Go Binding Release Checklist
 
-For the planned 2.2 release, check the [major version suffix](https://go.dev/ref/mod#major-version-suffixes)
-before pushing the root tag. The Go module and all imports must use
-`github.com/apache/paimon-rust/bindings/go/v2`. Run the following from the
-repository root and stop if the module still uses the v0 path.
+Use this checklist when publishing the Go module at:
 
-```bash
-grep -Fx 'module github.com/apache/paimon-rust/bindings/go/v2' bindings/go/go.mod
+```text
+github.com/apache/paimon-rust/bindings/go
 ```
-
-The examples below assume the v2 migration is complete. For older v0
-releases, omit `/v2` and use the corresponding v0 tag. The Git tag prefix
-remains `bindings/go/` for both series.
 
 ## Tagging Strategy
 
@@ -68,17 +61,17 @@ submodule tag to contain the embedded artifacts required by Go module consumers.
 ## Before Release
 
 - Confirm the Go API changes are ready to publish.
-- Confirm the target version is decided, for example `v2.2.0`.
+- Confirm the target version is decided, for example `v0.1.0`.
 - Confirm the Rust release baseline commit for this Go release is recorded.
 - Decide the exact `source_ref` to pass into the release workflow.
 - Confirm the base version in `version` matches the Paimon workspace version at
   `source_ref`; after `main` is bumped, it cannot be used to publish the previous version.
 - Confirm whether this Go release is based on a Rust GA tag or an approved Rust
   release-candidate commit.
-- Use `vX.Y.Z-rcN` for release candidates, for example `v2.2.0-rc2`.
+- Use `vX.Y.Z-rcN` for release candidates, for example `v0.1.0-rc1`.
 - Use `vX.Y.Z` for the final general-availability release.
 - Confirm the version has not already been used as a Go submodule tag:
-  `bindings/go/v2.2.0`.
+  `bindings/go/v0.1.0`.
 - Confirm the Go binding still targets the correct module path in `bindings/go/go.mod`.
 - Confirm the embedded-library filenames expected by the Go package still match the Makefile output:
   - `libpaimon_c.linux.amd64.so.zst`
@@ -87,15 +80,15 @@ submodule tag to contain the embedded artifacts required by Go module consumers.
   - `libpaimon_c.darwin.arm64.dylib.zst`
 - Confirm `python3 scripts/release_licenses.py --check` can reproduce all binary
   legal files from the locked dependency graph.
-- Confirm CI is green on the selected release commit before publishing.
+- Confirm CI is green on `main` before publishing.
 
 ## Publish
 
 - For a coordinated Rust release, pushing the root `vX.Y.Z-rcN` or `vX.Y.Z`
   tag starts `Release Go Binding` automatically with that exact source commit.
 - For a manual recovery or standalone Go release, open GitHub Actions and run
-  `Release Go Binding`. Provide the release version, for example `v2.2.0`, and
-  `source_ref`, for example the matching signed root tag or its commit SHA.
+  `Release Go Binding`. Provide the release version, for example `v0.1.0`, and
+  `source_ref`, for example `main`, `v0.1.0-rc1`, or a specific commit SHA.
 - For release candidates, publish `bindings/go/vX.Y.Z-rcN` first and verify it before the final tag.
 - Make sure the workflow is started from the intended Rust release baseline
   branch or commit lineage.
@@ -105,7 +98,7 @@ submodule tag to contain the embedded artifacts required by Go module consumers.
   - `darwin/amd64`
   - `darwin/arm64`
 - Confirm each build job generates and verifies the target-specific legal report.
-- Confirm the workflow creates the annotated tag `bindings/go/v2.2.0`.
+- Confirm the workflow creates the annotated tag `bindings/go/v0.1.0`.
 - Confirm the workflow publishes a GitHub release for that tag, marks an RC
   release as a pre-release, and does not replace the root project's latest release.
 
@@ -124,17 +117,17 @@ submodule tag to contain the embedded artifacts required by Go module consumers.
 - Verify module resolution from a clean environment:
 
 ```bash
-go list -m github.com/apache/paimon-rust/bindings/go/v2@v2.2.0
+go list -m github.com/apache/paimon-rust/bindings/go@v0.1.0
 ```
 
 - Verify install/import from a small test module:
 
 ```bash
-go get github.com/apache/paimon-rust/bindings/go/v2@v2.2.0
+go get github.com/apache/paimon-rust/bindings/go@v0.1.0
 ```
 
 ```go
-import paimon "github.com/apache/paimon-rust/bindings/go/v2"
+import paimon "github.com/apache/paimon-rust/bindings/go"
 ```
 
 - If module proxy indexing is slow, retry after a few minutes and verify again.
@@ -143,8 +136,8 @@ import paimon "github.com/apache/paimon-rust/bindings/go/v2"
 
 - Do not reuse a broken Go module version once it has been observed externally.
 - Do not delete and recreate an existing `bindings/go/vX.Y.Z-rcN` or `bindings/go/vX.Y.Z` tag.
-- Publish a new patch version instead, for example move from `v2.2.0` to `v2.2.1`.
-- If an RC is bad, publish the next RC, for example move from `v2.2.0-rc2` to `v2.2.0-rc3`.
+- Publish a new patch version instead, for example move from `v0.1.0` to `v0.1.1`.
+- If an RC is bad, publish the next RC, for example move from `v0.1.0-rc1` to `v0.1.0-rc2`.
 - If the workflow fails before pushing the tag, fix the issue and rerun with the same intended version.
 - If the workflow fails after pushing the tag, rerun it with the same version and
   original source commit SHA or immutable tag. It verifies that the existing tag

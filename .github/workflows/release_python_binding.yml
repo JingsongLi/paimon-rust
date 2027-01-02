@@ -31,13 +31,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag, for example v2.2.0-rc1
+        description: Release tag, for example v2.2.0-rc2
         required: true
         type: string
 
 concurrency:
   group: ${{ github.workflow }}-${{ inputs.tag || github.ref_name }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -51,7 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.RELEASE_TAG }}
+          ref: refs/tags/${{ env.RELEASE_TAG }}
 
       - uses: actions/setup-python@v6
         with:
@@ -111,7 +111,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.RELEASE_TAG }}
+          ref: refs/tags/${{ env.RELEASE_TAG }}
 
       - uses: actions/setup-python@v6
         with:
@@ -237,7 +237,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.RELEASE_TAG }}
+          ref: refs/tags/${{ env.RELEASE_TAG }}
 
       - uses: actions/setup-python@v6
         with:
@@ -262,6 +262,22 @@ jobs:
 
       - name: Verify release artifacts
         run: python scripts/verify_python_wheels.py --tag "$RELEASE_TAG" bindings/python/dist
+
+      - name: Check that the PyPaimon version is unused
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(python scripts/python_release_version.py --tag "$RELEASE_TAG")
+          index=https://pypi.org
+          if [[ "$RELEASE_TAG" == *-rc* ]]; then
+            index=https://test.pypi.org
+          fi
+          url="$index/pypi/pypaimon/$version/json"
+          status=$(curl --silent --show-error --retry 3 --output /dev/null --write-out '%{http_code}' "$url")
+          if [[ "$status" != 404 ]]; then
+            echo "Expected an unused version at $url, got HTTP $status. Check the index before publishing." >&2
+            exit 1
+          fi
 
       - name: Publish to TestPyPI
         if: contains(env.RELEASE_TAG, '-')

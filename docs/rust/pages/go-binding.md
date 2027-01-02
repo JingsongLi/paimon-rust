@@ -31,7 +31,7 @@ after the call returns.
 
 ## Prerequisites
 
-- Go 1.25 or later for the current source tree
+- Go 1.22.4 or later
 - CGO enabled with a C toolchain
 - Supported platforms: Linux (amd64, arm64), macOS (amd64, arm64)
 
@@ -41,11 +41,6 @@ and `libffi.so.8`. Older environments may fail to load the module.
 :::
 
 ## Installation
-
-The examples on this page use the published v0 module path. For v2 releases,
-use `github.com/apache/paimon-rust/bindings/go/v2` in both `go get` and
-imports. Follow the [candidate checks](release/verifying-a-release-candidate.md#test-the-rust-and-go-packages)
-when testing a prerelease.
 
 ```bash
 go get github.com/apache/paimon-rust/bindings/go

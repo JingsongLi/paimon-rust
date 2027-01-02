@@ -125,7 +125,13 @@ for workers.
 ## Verify the installation
 
 ```shell
-python -c "from pypaimon import CatalogFactory, Schema; from pypaimon.sql import SQLContext; print('PyPaimon is ready')"
+python -c "from pypaimon import CatalogFactory, Schema; print('PyPaimon is ready')"
+```
+
+On Python 3.10+, also check the native SQL context and CLI.
+
+```shell
+python -c "from pypaimon import SQLContext; print(SQLContext())"
 paimon --help
 ```
 

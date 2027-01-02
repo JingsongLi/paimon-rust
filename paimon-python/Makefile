@@ -23,6 +23,10 @@ SDK_TESTS ?= pypaimon/tests/nested_type_read_write_test.py pypaimon/tests/table_
 .PHONY: install build test test-python test-native test-bindings test-rust
 
 install: .venv/bin/python
+	@.venv/bin/python -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else "Local native development requires Python 3.10+ in .venv")'
+	@if uv pip show --python .venv/bin/python pypaimon-rust >/dev/null 2>&1; then \
+		echo 'Remove the old binding first: uv pip uninstall --python .venv/bin/python pypaimon-rust'; exit 1; \
+	fi
 	uv pip install --python .venv/bin/python -e . --group local
 	$(MAKE) build
 
@@ -41,8 +45,9 @@ test-bindings:
 	.venv/bin/python -m pytest ../bindings/python/tests
 
 test-rust:
-	PYO3_PYTHON="$$(python -c 'import sys; print(sys.executable)')" \
-	PYTHONHOME="$$(python -c 'import sys; print(sys.base_prefix)')" \
-	PYTHONPATH="$$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')" \
-	LD_LIBRARY_PATH="$$(python -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))')$${LD_LIBRARY_PATH:+:$$LD_LIBRARY_PATH}" \
+	@test -x .venv/bin/python || { echo 'Run make install first'; exit 1; }
+	PYO3_PYTHON="$(VIRTUAL_ENV)/bin/python" \
+	PYTHONHOME="$$(.venv/bin/python -c 'import sys; print(sys.base_prefix)')" \
+	PYTHONPATH="$$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')" \
+	LD_LIBRARY_PATH="$$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))')$${LD_LIBRARY_PATH:+:$$LD_LIBRARY_PATH}" \
 	cargo test --locked -p pypaimon_rust --lib

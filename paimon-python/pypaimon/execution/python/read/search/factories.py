@@ -106,7 +106,7 @@ def _vector_search_types(request):
         raise ValueError("A query matrix requires a MultiVector column on a Data Evolution table.")
     if multi_vector:
         raise NotImplementedError(
-            'MultiVector search requires native.enabled and a supported pypaimon-rust runtime and table.')
+            'MultiVector search requires native.enabled, the PyPaimon Rust extension and a supported table.')
     if _is_primary_key_vector_search(request):
         from pypaimon.execution.python.read.search.primary_key_vector_scan import PrimaryKeyVectorScan
         from pypaimon.execution.python.read.search.primary_key_vector_read import PrimaryKeyVectorRead

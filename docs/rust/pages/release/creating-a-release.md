@@ -203,7 +203,8 @@ install the same tools used by CI.
 
 ```bash
 cargo install cargo-deny --version 0.19.6 --locked
-cargo install cargo-about --version 0.9.1 --locked
+cargo install cargo-about --version 0.9.1 --locked --features cli
+cargo-about --version
 ```
 
 The Rust workspace version is the base for all tagged packages. Check it
@@ -258,7 +259,7 @@ For the first release in a series, create a branch from the reviewed
 
 ```bash
 git checkout -b release-${SHORT_RELEASE_VERSION}
-git push origin release-${SHORT_RELEASE_VERSION}
+git push -u origin release-${SHORT_RELEASE_VERSION}
 ```
 
 The shared documentation site imports both the Rust and PyPaimon guides
@@ -267,15 +268,17 @@ before building the versioned site. See the [publishing instructions](https://gi
 
 ### Bump version on main for next development cycle
 
-After cutting the release branch, bump `main` to the next version so that ongoing development does not use the released version number:
+After cutting the release branch, agree on the next development version
+with the community. Prepare a separate PR for that version on `main`.
 
 ```bash
 git checkout main
+git switch -c "bump-${NEXT_VERSION}"
 ./scripts/bump-version.sh ${RELEASE_VERSION} ${NEXT_VERSION}
 # For NEXT_VERSION=2.3.0, set VERSION = "2.3.dev" in paimon-python/pypaimon/_version.py.
 git add paimon-python/pypaimon/_version.py Cargo.toml Cargo.lock DEPENDENCIES.rust.tsv '**/DEPENDENCIES.rust.tsv'
 git commit -m "chore: bump version to ${NEXT_VERSION}"
-git push origin main
+git push -u origin "bump-${NEXT_VERSION}"
 ```
 
 The script updates `version` in root `Cargo.toml` (`[workspace.package]` and the `paimon` entry in `[workspace.dependencies]`), refreshes `Cargo.lock`, and regenerates the dependency reports. It requires Python 3.11+ and cargo-deny 0.19.6; set `PYTHON` when Python 3.11+ is not available as `python3`. All member crates inherit the workspace version.
@@ -314,6 +317,12 @@ Open the Python run and confirm that the release job downloaded all six
 `wheels-*` artifacts, verified seven distribution files, and uploaded the
 expected version to TestPyPI. A manual dispatch of **Release PyPaimon**
 also publishes. For a local build, use the [candidate verification guide](verifying-a-release-candidate.md#verifying-build).
+
+The publisher checks every archive against the checked-out commit and
+stops if the version already exists on the target index. If an upload was
+interrupted, inspect the files already on the index first. Use a fresh
+RC for an incomplete candidate. For a partial final upload, coordinate
+recovery with the PMC before taking any further action.
 
 ### Create source release artifacts
 

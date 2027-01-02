@@ -59,8 +59,11 @@ make test-rust
 ```
 
 `make install` creates `.venv` with Python 3.11 by default and installs the
-editable SDK and local Rust extension together. To choose another supported
-interpreter, run `make install PYTHON=3.10` when creating the environment.
+editable SDK and local Rust extension together. Native development requires
+Python 3.10+. `make install PYTHON=3.10` selects the interpreter only when
+creating the environment. If you previously installed the separate binding
+in this environment, run `uv pip uninstall --python .venv/bin/python pypaimon-rust`
+first so the old wheel cannot shadow local changes.
 Run `make build` after changing Rust code. Python edits take effect immediately.
 
 `make test` runs read/write and MERGE INTO tests with both SDK backends,
@@ -95,11 +98,19 @@ python -m pip install ./target/pypaimon/bindings/python
 python -c 'import pypaimon, pypaimon_rust'
 ```
 
-For the Java interoperability tests, check out `apache/paimon` separately
-at the revision in `.github/workflows/ci-python.yml`. Place a copy of this
-`paimon-python` directory at its root in place of any older SDK. Run the
-workflow's Java build there, followed by
-`bash paimon-python/dev/lint-python.sh -i mixed`.
+For Java interoperability on Linux x86_64, prepare a clean checkout of
+`apache/paimon` at the revision in `.github/workflows/ci-python.yml` and
+run the workflow's Maven build there. Set `PAIMON_DIR` to the absolute
+path to that checkout. From the Rust repository root, activate the shared
+environment and copy the tracked SDK files, keeping `.venv` in place.
+
+```sh
+source paimon-python/.venv/bin/activate
+(cd paimon-python && uv pip install -e . --group dev)
+git ls-files -z paimon-python | tar --null -T - -cf - | tar -xf - -C "${PAIMON_DIR:?}"
+cd "$PAIMON_DIR"
+bash paimon-python/dev/lint-python.sh -i mixed
+```
 
 ## Documentation
 

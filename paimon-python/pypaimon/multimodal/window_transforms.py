@@ -73,7 +73,9 @@ def _decode_image(payload):
     with Image.open(io.BytesIO(payload)) as image:
         image = ImageOps.exif_transpose(image)
         if image.mode == "P":
-            image = image.convert("RGBA" if "transparency" in image.info else "RGB")
+            # Pillow can store alpha in the palette itself or in image.info.
+            has_alpha = getattr(image, "has_transparency_data", "transparency" in image.info)
+            image = image.convert("RGBA" if has_alpha else "RGB")
         array = np.array(image, copy=True)
     if array.ndim == 2:
         array = array[:, :, None]

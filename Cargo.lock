@@ -5277,7 +5277,7 @@ dependencies = [
 
 [[package]]
 name = "paimon"
-version = "0.7.0"
+version = "2.2.0"
 dependencies = [
  "apache-avro",
  "arrow-arith",
@@ -5391,7 +5391,7 @@ dependencies = [
 
 [[package]]
 name = "paimon-c"
-version = "0.7.0"
+version = "2.2.0"
 dependencies = [
  "arrow",
  "arrow-array",
@@ -5412,7 +5412,7 @@ dependencies = [
 
 [[package]]
 name = "paimon-datafusion"
-version = "0.7.0"
+version = "2.2.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -5473,7 +5473,7 @@ dependencies = [
 
 [[package]]
 name = "paimon-integration-tests"
-version = "0.7.0"
+version = "2.2.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -5502,7 +5502,7 @@ dependencies = [
 
 [[package]]
 name = "paimon-rest-server"
-version = "0.7.0"
+version = "2.2.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -5518,7 +5518,7 @@ dependencies = [
 
 [[package]]
 name = "paimon-tpcds-bench"
-version = "0.7.0"
+version = "2.2.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -6120,7 +6120,7 @@ dependencies = [
 
 [[package]]
 name = "pypaimon_rust"
-version = "0.7.0"
+version = "2.2.0"
 dependencies = [
  "arrow",
  "arrow-row",

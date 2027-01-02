@@ -40,18 +40,26 @@ if [ ! -f Cargo.toml ]; then
   exit 1
 fi
 
-# Replace version in [workspace.package] section.
-# Also update the paimon crate version in [workspace.dependencies].
-case "$(uname -s)" in
-  Darwin)
-    sed -i '' '/^\[workspace\.package\]/,/^\[/{s/version = "'"${FROM_VERSION}"'"/version = "'"${TO_VERSION}"'"/;}' Cargo.toml
-    sed -i '' 's/^paimon = { version = "'"${FROM_VERSION}"'"/paimon = { version = "'"${TO_VERSION}"'"/' Cargo.toml
-    ;;
-  *)
-    sed -i '/^\[workspace\.package\]/,/^\[/{s/version = "'"${FROM_VERSION}"'"/version = "'"${TO_VERSION}"'"/;}' Cargo.toml
-    sed -i 's/^paimon = { version = "'"${FROM_VERSION}"'"/paimon = { version = "'"${TO_VERSION}"'"/' Cargo.toml
-    ;;
-esac
+# Keep published workspace dependencies on the same minor release line.
+"${PYTHON}" - "${FROM_VERSION}" "${TO_VERSION}" <<'PY'
+import sys
+from pathlib import Path
+
+current, target = sys.argv[1:]
+manifest = Path("Cargo.toml")
+text = manifest.read_text()
+package = f'[workspace.package]\nversion = "{current}"'
+if text.count(package) != 1:
+    sys.exit(f"Expected workspace version {current}")
+for requirement in (current, "~" + current):
+    dependency = f'paimon = {{ version = "{requirement}",'
+    if text.count(dependency) == 1:
+        break
+else:
+    sys.exit(f"Expected paimon dependency on {current}")
+text = text.replace(package, f'[workspace.package]\nversion = "{target}"')
+manifest.write_text(text.replace(dependency, f'paimon = {{ version = "~{target}",'))
+PY
 
 cargo update -p paimon --precise "${TO_VERSION}"
 PYTHONDONTWRITEBYTECODE=1 "${PYTHON}" scripts/dependencies.py generate

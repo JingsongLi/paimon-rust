@@ -15,35 +15,16 @@
 # specific language governing permissions and limitations
 # under the License.
 
-# Publish one PyPaimon distribution, including the native runtime on Python 3.10+.
-# Trigger: release tag push or manual dispatch.
-# Pre-release tags (containing '-') publish to TestPyPI; release tags publish to PyPI.
-#
-# Token auth: add secrets PYPI_API_TOKEN / TEST_PYPI_API_TOKEN for publishing.
-
-name: Release PyPaimon
-
+name: PyPaimon wheel size and contents check
 on:
   push:
-    tags:
-      - "v[0-9]+.[0-9]+.[0-9]+"
-      - "v[0-9]+.[0-9]+.[0-9]+-rc[0-9]+"
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: Release tag, for example v2.2.0-rc2
-        required: true
-        type: string
-
-concurrency:
-  group: ${{ github.workflow }}-${{ inputs.tag || github.ref_name }}
-  cancel-in-progress: false
+    branches: [codex/pypaimon-rc2-build-check]
 
 permissions:
   contents: read
 
 env:
-  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+  RELEASE_TAG: v2.2.0-rc2
 
 jobs:
   sdist:
@@ -51,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
+          ref: ${{ github.sha }}
 
       - uses: actions/setup-python@v6
         with:
@@ -89,6 +70,7 @@ jobs:
   wheels:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: windows-latest
@@ -111,7 +93,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
+          ref: ${{ github.sha }}
 
       - uses: actions/setup-python@v6
         with:
@@ -150,7 +132,7 @@ jobs:
           working-directory: target/pypaimon/bindings/python
           target: ${{ matrix.target }}
           command: build
-          args: --release --locked -o dist
+          args: --profile wheel --strip --compression-level 9 --locked -o dist
           manylinux: ${{ matrix.manylinux || 'auto' }}
           before-script-linux: |
             export LIBCLANG_PATH="${{ github.workspace }}/target/libclang/clang/native"
@@ -227,17 +209,16 @@ jobs:
           name: wheels-${{ matrix.os }}-${{ matrix.rust_target }}
           path: target/pypaimon/bindings/python/dist/*.whl
 
-  release:
-    name: Publish to PyPI
+  verify:
+    name: Verify all archives without publishing
     runs-on: ubuntu-latest
     permissions:
       contents: read
     needs: [sdist, wheels]
-    if: startsWith(inputs.tag || github.ref_name, 'v')
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
+          ref: ${{ github.sha }}
 
       - uses: actions/setup-python@v6
         with:
@@ -263,33 +244,7 @@ jobs:
       - name: Verify release artifacts
         run: python scripts/verify_python_wheels.py --tag "$RELEASE_TAG" bindings/python/dist
 
-      - name: Check that the PyPaimon version is unused
-        shell: bash
+      - name: Check archive sizes
         run: |
-          set -euo pipefail
-          version=$(python scripts/python_release_version.py --tag "$RELEASE_TAG")
-          index=https://pypi.org
-          if [[ "$RELEASE_TAG" == *-rc* ]]; then
-            index=https://test.pypi.org
-          fi
-          url="$index/pypi/pypaimon/$version/json"
-          status=$(curl --silent --show-error --retry 3 --output /dev/null --write-out '%{http_code}' "$url")
-          if [[ "$status" != 404 ]]; then
-            echo "Expected an unused version at $url, got HTTP $status. Check the index before publishing." >&2
-            exit 1
-          fi
-
-      - name: Publish to TestPyPI
-        if: contains(env.RELEASE_TAG, '-')
-        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
-        with:
-          repository-url: https://test.pypi.org/legacy/
-          packages-dir: bindings/python/dist
-          password: ${{ secrets.TEST_PYPI_API_TOKEN }}
-
-      - name: Publish to PyPI
-        if: ${{ !contains(env.RELEASE_TAG, '-') }}
-        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
-        with:
-          packages-dir: bindings/python/dist
-          password: ${{ secrets.PYPI_API_TOKEN }}
+          ls -l bindings/python/dist/
+          find bindings/python/dist -type f -size +100M -print
